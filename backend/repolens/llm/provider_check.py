@@ -9,8 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import httpx
-from openai import APIStatusError, OpenAI, OpenAIError
+from openai import OpenAI, OpenAIError
 
+from repolens.llm.client import describe_error, make_client
 from repolens.settings import Settings
 
 TIMEOUT_SECONDS = 90  # some free models need over a minute even for one word
@@ -28,44 +29,6 @@ class ModelResult:
     latency: float | None = None
     listed: bool | None = None  # None means the provider's list was not available
     limit_headers: dict[str, str] = field(default_factory=dict)
-
-
-def hide_keys(text: str, settings: Settings) -> str:
-    """Remove every known key from a message before it is shown."""
-    for secret in settings.keys.values():
-        text = text.replace(secret.get_secret_value(), "[hidden key]")
-    return " ".join(text.split())
-
-
-def make_client(settings: Settings, provider_name: str, http_client: httpx.Client | None = None) -> OpenAI:
-    return OpenAI(
-        base_url=settings.config.providers[provider_name].base_url,
-        api_key=settings.key_for(provider_name) or "not-needed",
-        timeout=TIMEOUT_SECONDS,
-        max_retries=0,  # one request means one request
-        http_client=http_client,
-    )
-
-
-def provider_message(response: httpx.Response) -> str:
-    """Find the human-readable reason. Each provider puts it in a different place."""
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text
-    if isinstance(body, list) and body:  # Gemini wraps errors in a list
-        body = body[0]
-    if isinstance(body, dict) and isinstance(body.get("error"), dict):
-        body = body["error"]
-    if isinstance(body, dict):
-        return str(body.get("message") or body.get("detail") or body)
-    return str(body)
-
-
-def describe_error(error: OpenAIError, settings: Settings) -> str:
-    if isinstance(error, APIStatusError):
-        return f"HTTP {error.status_code}: " + hide_keys(provider_message(error.response), settings)[:200]
-    return f"{type(error).__name__}: " + hide_keys(str(error), settings)[:200]
 
 
 def list_models(client: OpenAI) -> set[str]:
@@ -118,7 +81,7 @@ def check_provider(
         models = settings.config.models
         return [ModelResult(n, provider_name, models[n].id, "skipped", reason) for n in names], reason
 
-    client = make_client(settings, provider_name, http_client)
+    client = make_client(settings, provider_name, http_client).with_options(timeout=TIMEOUT_SECONDS)
     try:
         available = list_models(client)
         note = f"{len(available)} models listed"

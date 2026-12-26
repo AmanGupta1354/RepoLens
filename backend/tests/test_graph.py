@@ -2,7 +2,8 @@ import pytest
 
 from repolens.parsing.graph import GraphBuilder, is_test, match_url, rank_files, sensitive_reason
 from repolens.parsing.parse import parse_file
-from repolens.parsing.repo_map import build_repo_map, estimate_tokens
+from repolens.parsing.repo_map import build_repo_map
+from repolens.tokens import estimate_tokens
 
 REPO = {
     "backend/app/main.py": (

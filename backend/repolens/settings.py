@@ -6,7 +6,8 @@ so child processes such as git and the scanners cannot inherit them.
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 import yaml
 from dotenv import dotenv_values
@@ -35,6 +36,7 @@ class Provider(StrictModel):
     key_name: str | None = None  # name of the variable in .env; None means no key needed
     enabled: bool = True
     limits: Limits = Field(default_factory=Limits)
+    day_resets_in: str = "UTC"  # time zone whose midnight starts a new daily quota
 
 
 class Model(StrictModel):
@@ -44,6 +46,9 @@ class Model(StrictModel):
     limits: Limits = Field(default_factory=Limits)
     query_params: dict[str, str] = Field(default_factory=dict)
     document_params: dict[str, str] = Field(default_factory=dict)
+    params: dict[str, Any] = Field(default_factory=dict)  # sent with every chat request
+    thinking_tokens: int = Field(default=0, ge=0)  # extra output room for hidden reasoning
+    silence_seconds: int = Field(default=45, gt=0)  # give up after this long without a word
 
 
 class Budget(StrictModel):
@@ -59,6 +64,8 @@ class Config(StrictModel):
 
     @model_validator(mode="after")
     def names_must_exist(self) -> "Config":
+        for provider in self.providers.values():
+            ZoneInfo(provider.day_resets_in)  # raises ValueError if the time zone does not exist
         for name, model in self.models.items():
             if model.provider not in self.providers:
                 raise ValueError(f"model '{name}' uses unknown provider '{model.provider}'")

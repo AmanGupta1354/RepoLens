@@ -9,6 +9,7 @@ providers:
   gemini:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai/
     key_name: GEMINI_API_KEY       # limits are per model, see below
+    day_resets_in: America/Los_Angeles
   groq:
     base_url: https://api.groq.com/openai/v1
     key_name: GROQ_API_KEY
@@ -16,21 +17,29 @@ providers:
     base_url: http://localhost:11434/v1
     enabled: false
 
+# thinking_tokens: extra output room for models that reason before they answer.
+# silence_seconds: give up on a model that sends nothing for this long (default 45).
 models:
-  kimi: { provider: nvidia, id: moonshotai/kimi-k3.1-pro }
-  glm: { provider: nvidia, id: z-ai/glm-5.3-flash }
+  kimi: { provider: nvidia, id: moonshotai/kimi-k3.1-pro, thinking_tokens: 4000 }
+  glm: { provider: nvidia, id: z-ai/glm-5.3-flash, thinking_tokens: 4000 }
+  nemotron: { provider: nvidia, id: nvidia/nemotron-3.5-super-vl-120b-a12b, thinking_tokens: 4000 }
   hydrogen:
     provider: gemini
     id: gemini-4-hydrogen
     limits: { rpm: 5, rpd: 20, tpm: 250000 }
+    thinking_tokens: 4000
+    silence_seconds: 150           # took 60-80 s to start when tested
   flash_lite:
     provider: gemini
     id: gemini-3.5-flash-lite
     limits: { rpm: 15, rpd: 500, tpm: 250000 }
+    thinking_tokens: 1000
   gpt_oss:
     provider: groq
     id: openai/gpt-oss-120b
     limits: { rpm: 10, rpd: 100, tpm: 8000, tpd: 200000 }
+    params: { reasoning_effort: low }
+    thinking_tokens: 500
   nemotron_embed:
     provider: nvidia
     id: nvidia/nemotron-3.5-embed-1b
@@ -42,11 +51,11 @@ models:
 
 # First choice, then fallbacks in order.
 roles:
-  reviewer: [kimi, glm, flash_lite]
-  architect: [kimi, glm, flash_lite]
-  summary: [kimi, glm, flash_lite]
-  verifier: [hydrogen, glm, flash_lite]
-  file_notes: [flash_lite, glm]
+  reviewer: [kimi, glm, nemotron, flash_lite]
+  architect: [kimi, glm, nemotron, flash_lite]
+  summary: [kimi, glm, nemotron, flash_lite]
+  verifier: [hydrogen, glm, nemotron, flash_lite]
+  file_notes: [flash_lite, glm, nemotron]
   chat: [gpt_oss, flash_lite]
   embeddings: [nemotron_embed, gemini_embed, nomic_embed]
 

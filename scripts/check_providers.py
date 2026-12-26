@@ -14,8 +14,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from openai import OpenAIError  # noqa: E402
 
+from repolens.db import Database  # noqa: E402
 from repolens.llm import provider_check as check  # noqa: E402
-from repolens.settings import find_shared_keys, load_settings  # noqa: E402
+from repolens.llm.limiter import RateLimiter  # noqa: E402
+from repolens.settings import ROOT, find_shared_keys, load_settings  # noqa: E402
+
+
+def count_requests(settings, results) -> None:
+    """These requests use up daily quota too, so the router must know about them."""
+    db = Database(ROOT / "data" / "repolens.db")
+    limiter = RateLimiter(settings.config, db)
+    for result in results.values():
+        if result.status != "skipped":
+            for scope, _ in limiter.scopes(result.name):
+                db.add_usage(limiter.day(result.name), scope, requests=1, tokens=0)
 
 
 def main() -> int:
@@ -37,6 +49,7 @@ def main() -> int:
     for name, (model_results, note) in zip(providers, checked):
         print(f"  {name:<8} {note}")
         results.update({r.name: r for r in model_results})
+    count_requests(settings, results)
 
     print("\nMODELS")
     for r in results.values():

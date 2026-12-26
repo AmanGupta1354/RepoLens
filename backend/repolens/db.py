@@ -43,6 +43,17 @@ CREATE TABLE IF NOT EXISTS artifacts (
     analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
     name TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (analysis_id, name)
 );
+CREATE TABLE IF NOT EXISTS llm_cache (key TEXT PRIMARY KEY, reply TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS llm_calls (
+    id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, analysis_id TEXT, role TEXT NOT NULL, model TEXT NOT NULL,
+    status TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, seconds REAL NOT NULL,
+    reason TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS llm_calls_by_analysis ON llm_calls (analysis_id);
+CREATE TABLE IF NOT EXISTS daily_usage (
+    day TEXT NOT NULL, scope TEXT NOT NULL, requests INTEGER NOT NULL, tokens INTEGER NOT NULL,
+    PRIMARY KEY (day, scope)
+);
 """
 
 FINISHED = ("complete", "partial", "failed", "interrupted")
@@ -66,6 +77,7 @@ class Database:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA synchronous = NORMAL")  # safe with WAL, and far fewer slow disk syncs
         try:
             with connection:
                 yield connection
@@ -174,3 +186,52 @@ class Database:
                 "SELECT content FROM artifacts WHERE analysis_id = ? AND name = ?", (analysis_id, name)
             ).fetchone()
         return row["content"] if row else None
+
+    def cached_reply(self, key: str) -> str | None:
+        with self.connect() as db:
+            row = db.execute("SELECT reply FROM llm_cache WHERE key = ?", (key,)).fetchone()
+        return row["reply"] if row else None
+
+    def cache_reply(self, key: str, reply: str) -> None:
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO llm_cache VALUES (?, ?, ?)", (key, reply, now()))
+
+    def log_llm_call(
+        self,
+        *,
+        analysis_id: str | None,
+        role: str,
+        model: str,
+        status: str,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        seconds: float = 0.0,
+        reason: str = "",
+    ) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO llm_calls (created_at, analysis_id, role, model, status, input_tokens, output_tokens,"
+                " seconds, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (now(), analysis_id, role, model, status, input_tokens, output_tokens, round(seconds, 2), reason),
+            )
+
+    def llm_calls(self, analysis_id: str | None) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("SELECT * FROM llm_calls WHERE analysis_id IS ? ORDER BY id", (analysis_id,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_usage(self, day: str, scope: str, requests: int, tokens: int) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO daily_usage VALUES (?, ?, ?, ?) ON CONFLICT (day, scope) DO UPDATE"
+                " SET requests = requests + excluded.requests, tokens = tokens + excluded.tokens",
+                (day, scope, requests, tokens),
+            )
+
+    def usage(self, day: str, scope: str) -> tuple[int, int]:
+        """Return (requests, tokens) used so far on that day."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT requests, tokens FROM daily_usage WHERE day = ? AND scope = ?", (day, scope)
+            ).fetchone()
+        return (row["requests"], row["tokens"]) if row else (0, 0)

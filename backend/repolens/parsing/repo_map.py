@@ -4,14 +4,10 @@ from collections import defaultdict
 
 from repolens.parsing.graph import Edge, FullRoute, RankedFile
 from repolens.parsing.model import FileFacts
+from repolens.tokens import estimate_tokens
 
-CHARS_PER_TOKEN = 4  # a rough average for code
 MAX_SYMBOLS = 12
 MAX_LINKS = 8
-
-
-def estimate_tokens(text: str) -> int:
-    return len(text) // CHARS_PER_TOKEN + 1
 
 
 def assign_file_ids(ranked: list[RankedFile]) -> dict[str, str]:

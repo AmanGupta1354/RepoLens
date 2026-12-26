@@ -67,7 +67,7 @@ def test_each_model_gets_one_request_and_embeddings_send_input_type(settings):
         return httpx.Response(429, json={"error": {"message": "slow down"}})
 
     results = by_name(check_provider(settings, "nvidia", fake_http(handler))[0])
-    assert len(sent) == 3  # kimi, glm, embedding: no hidden retries after the 429s
+    assert len(sent) == 4  # kimi, glm, nemotron, embedding: no hidden retries after the 429s
     assert [b["input_type"] for b in sent if "input" in b] == ["query"]
     assert results["nemotron_embed"].detail == "3 dimensions"
     assert "HTTP 429" in results["kimi"].detail
@@ -101,7 +101,7 @@ def test_timeout_and_empty_reply_are_failures(settings):
     def silent(request):
         return models_reply() if request.url.path.endswith("/models") else chat_reply("")
 
-    assert "Timeout" in check_provider(settings, "groq", fake_http(slow))[0][0].detail
+    assert "timed out" in check_provider(settings, "groq", fake_http(slow))[0][0].detail
     result = check_provider(settings, "groq", fake_http(silent))[0][0]
     assert (result.status, result.detail) == ("failed", "answered with no text")
 
