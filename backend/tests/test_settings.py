@@ -5,7 +5,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from repolens.settings import ROOT, Config, load_settings
+from repolens.settings import ROOT, Config, find_shared_keys, load_settings
 
 
 def real_config():
@@ -57,17 +57,20 @@ def test_missing_env_file_and_blank_keys_are_allowed(tmp_path, make_settings):
     assert make_settings(GROQ_API_KEY="").why_unusable("groq") == "GROQ_API_KEY is not set in .env"
 
 
-def test_env_example_lists_every_key_with_no_value():
-    lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
-    entries = dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
+def test_readme_names_every_key():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     needed = {p["key_name"] for p in real_config()["providers"].values() if "key_name" in p}
-    assert set(entries) == needed
-    assert not any(entries.values())
+    assert all(f"{name}=" in readme for name in needed)
 
 
-def test_git_ignores_env_but_not_the_example():
+def test_a_key_pasted_twice_is_reported(make_settings):
+    settings = make_settings(GEMINI_API_KEY="fake-same", GROQ_API_KEY="fake-same", NVIDIA_API_KEY="fake-other")
+    assert find_shared_keys(settings) == [["GEMINI_API_KEY", "GROQ_API_KEY"]]
+
+
+def test_git_ignores_secrets_and_data():
     def ignored(name):
         return subprocess.run(["git", "check-ignore", "-q", name], cwd=ROOT).returncode == 0
 
     assert ignored(".env") and ignored(".env.local") and ignored("data/repo.db")
-    assert not ignored(".env.example")
+    assert not ignored("README.md")

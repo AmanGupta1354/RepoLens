@@ -96,6 +96,14 @@ class Settings(BaseModel):
         return None
 
 
+def find_shared_keys(settings: Settings) -> list[list[str]]:
+    """Find variables that hold the same key, which means one was pasted in the wrong place."""
+    names_by_key: dict[str, list[str]] = {}
+    for name, secret in sorted(settings.keys.items()):
+        names_by_key.setdefault(secret.get_secret_value(), []).append(name)
+    return [names for names in names_by_key.values() if len(names) > 1]
+
+
 def load_settings(config_path: Path = ROOT / "config.yaml", env_path: Path = ROOT / ".env") -> Settings:
     config = Config.model_validate(yaml.safe_load(config_path.read_text(encoding="utf-8")))
     values = dotenv_values(env_path, encoding="utf-8-sig")  # -sig: Windows editors may add a BOM

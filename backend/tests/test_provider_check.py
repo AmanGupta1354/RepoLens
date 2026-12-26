@@ -83,6 +83,17 @@ def test_keys_never_appear_in_errors(settings):
     assert results[0].listed is None
 
 
+def test_the_providers_own_reason_is_shown(settings):
+    def handler(request):
+        if request.url.path.endswith("/embeddings"):
+            return httpx.Response(400, json={"status": 400, "title": "Bad Request", "detail": "DEGRADED function"})
+        return httpx.Response(400, json=[{"error": {"code": 400, "message": "API key not valid"}}])
+
+    results = by_name(check_provider(settings, "nvidia", fake_http(handler))[0])
+    assert results["nemotron_embed"].detail == "HTTP 400: DEGRADED function"
+    assert results["kimi"].detail == "HTTP 400: API key not valid"
+
+
 def test_timeout_and_empty_reply_are_failures(settings):
     def slow(request):
         raise httpx.ReadTimeout("too slow", request=request)

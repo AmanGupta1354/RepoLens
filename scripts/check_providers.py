@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from openai import OpenAIError  # noqa: E402
 
 from repolens.llm import provider_check as check  # noqa: E402
-from repolens.settings import load_settings  # noqa: E402
+from repolens.settings import find_shared_keys, load_settings  # noqa: E402
 
 
 def main() -> int:
@@ -26,6 +26,8 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # old Windows consoles
 
     settings = load_settings()
+    for names in find_shared_keys(settings):
+        print(f"WARNING: {' and '.join(names)} hold the same key. One was pasted in the wrong place.\n")
     providers = list(settings.config.providers)
     with ThreadPoolExecutor(max_workers=len(providers)) as pool:
         checked = list(pool.map(lambda name: check.check_provider(settings, name), providers))

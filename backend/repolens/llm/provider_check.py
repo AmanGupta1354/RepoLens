@@ -47,9 +47,25 @@ def make_client(settings: Settings, provider_name: str, http_client: httpx.Clien
     )
 
 
+def provider_message(response: httpx.Response) -> str:
+    """Find the human-readable reason. Each provider puts it in a different place."""
+    try:
+        body = response.json()
+    except ValueError:
+        return response.text
+    if isinstance(body, list) and body:  # Gemini wraps errors in a list
+        body = body[0]
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        body = body["error"]
+    if isinstance(body, dict):
+        return str(body.get("message") or body.get("detail") or body)
+    return str(body)
+
+
 def describe_error(error: OpenAIError, settings: Settings) -> str:
-    prefix = f"HTTP {error.status_code}: " if isinstance(error, APIStatusError) else f"{type(error).__name__}: "
-    return prefix + hide_keys(str(error), settings)[:200]
+    if isinstance(error, APIStatusError):
+        return f"HTTP {error.status_code}: " + hide_keys(provider_message(error.response), settings)[:200]
+    return f"{type(error).__name__}: " + hide_keys(str(error), settings)[:200]
 
 
 def list_models(client: OpenAI) -> set[str]:
