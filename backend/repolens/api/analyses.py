@@ -1,0 +1,108 @@
+"""Start an analysis, follow its progress and read its files."""
+
+import asyncio
+import hashlib
+import json
+import uuid
+from collections.abc import AsyncIterator
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from repolens.db import FINISHED, Database
+from repolens.ingest import git_fetch
+from repolens.ingest.git_fetch import IngestError
+from repolens.ingest.github_url import InvalidRepoUrl, parse_github_url
+from repolens.pipeline.graph import STAGES
+from repolens.settings import ROOT
+
+router = APIRouter(prefix="/api/analyses")
+
+PIPELINE_VERSION = "1"  # raise this when the analysis changes, so old results are not reused
+POLL_SECONDS = 0.3
+KEEP_ALIVE_SECONDS = 15
+
+
+class NewAnalysis(BaseModel):
+    url: str = Field(max_length=300)
+
+
+class StartedAnalysis(BaseModel):
+    id: str
+    reused: bool
+
+
+def config_hash() -> str:
+    config = (ROOT / "config.yaml").read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(PIPELINE_VERSION.encode() + config).hexdigest()[:16]
+
+
+def load_progress(db: Database, analysis_id: str) -> dict:
+    progress = db.progress(analysis_id)
+    if progress is None:
+        raise HTTPException(404, "This analysis does not exist.")
+    del progress["config_hash"]
+    return progress
+
+
+@router.post("", status_code=201)
+async def start_analysis(body: NewAnalysis, request: Request, response: Response) -> StartedAnalysis:
+    db: Database = request.app.state.db
+    try:
+        repo = parse_github_url(body.url)
+        sha = await asyncio.to_thread(git_fetch.latest_commit, repo.clone_url)
+    except InvalidRepoUrl as error:
+        raise HTTPException(422, str(error)) from None
+    except IngestError as error:
+        raise HTTPException(400, str(error)) from None
+
+    settings_hash = config_hash()
+    existing = db.find_reusable(repo.owner, repo.name, sha, settings_hash)
+    if existing:
+        response.status_code = 200
+        return StartedAnalysis(id=existing, reused=True)
+    analysis_id = uuid.uuid4().hex
+    db.create_analysis(analysis_id, repo.owner, repo.name, sha, settings_hash, STAGES)
+    request.app.state.jobs.start(analysis_id, repo.clone_url, sha)
+    return StartedAnalysis(id=analysis_id, reused=False)
+
+
+@router.get("/{analysis_id}")
+def get_analysis(analysis_id: str, request: Request) -> dict:
+    db: Database = request.app.state.db
+    return {**load_progress(db, analysis_id), "files": db.files(analysis_id)}
+
+
+@router.get("/{analysis_id}/events")
+async def follow_analysis(analysis_id: str, request: Request) -> StreamingResponse:
+    """Send progress as server-sent events. Reading it from SQLite means a page reload loses nothing."""
+    db: Database = request.app.state.db
+    load_progress(db, analysis_id)  # answer 404 before the stream starts
+
+    async def events() -> AsyncIterator[str]:
+        previous, quiet = None, 0.0
+        while True:
+            progress = load_progress(db, analysis_id)
+            if progress != previous:
+                yield f"event: progress\ndata: {json.dumps(progress)}\n\n"
+                previous, quiet = progress, 0.0
+            if progress["status"] in FINISHED:
+                return
+            await asyncio.sleep(POLL_SECONDS)
+            quiet += POLL_SECONDS
+            if quiet >= KEEP_ALIVE_SECONDS:
+                yield ": still working\n\n"
+                quiet = 0.0
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/{analysis_id}/files/{path:path}")
+def get_file(analysis_id: str, path: str, request: Request) -> dict:
+    """Read a file from the database. No path on this computer is ever opened."""
+    db: Database = request.app.state.db
+    file = db.file(analysis_id, path)
+    if file is None:
+        raise HTTPException(404, "This file is not part of the analysis.")
+    return file

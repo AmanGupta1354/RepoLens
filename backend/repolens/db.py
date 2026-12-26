@@ -1,0 +1,176 @@
+"""SQLite storage. Each operation opens its own short connection, so threads never share one."""
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS analyses (
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, commit_sha TEXT NOT NULL,
+    config_hash TEXT NOT NULL, status TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS analyses_by_commit ON analyses (owner, name, commit_sha, config_hash);
+CREATE TABLE IF NOT EXISTS stages (
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+    started_at TEXT, finished_at TEXT, PRIMARY KEY (analysis_id, name)
+);
+CREATE TABLE IF NOT EXISTS files (
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    path TEXT NOT NULL, size INTEGER NOT NULL, text TEXT, skip_reason TEXT, language TEXT, problem TEXT,
+    file_id TEXT, score REAL, reasons TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (analysis_id, path)
+);
+CREATE TABLE IF NOT EXISTS symbols (
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    path TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, qualname TEXT NOT NULL,
+    start_line INTEGER NOT NULL, end_line INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS symbols_by_file ON symbols (analysis_id, path);
+CREATE TABLE IF NOT EXISTS edges (
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL, exact INTEGER NOT NULL, line INTEGER NOT NULL,
+    src_symbol TEXT NOT NULL, dst_symbol TEXT NOT NULL, detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS edges_by_analysis ON edges (analysis_id);
+CREATE TABLE IF NOT EXISTS routes (
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    path TEXT NOT NULL, method TEXT NOT NULL, url TEXT NOT NULL, handler TEXT NOT NULL, line INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS artifacts (
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (analysis_id, name)
+);
+"""
+
+FINISHED = ("complete", "partial", "failed", "interrupted")
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+class Database:
+    def __init__(self, path: Path):
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.execute("PRAGMA journal_mode = WAL")  # readers do not block the running job
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """Commit on success, roll back on error, and always close."""
+        connection = sqlite3.connect(self.path, timeout=30)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+    def create_analysis(self, analysis_id: str, owner: str, name: str, sha: str, config_hash: str, stages: list[str]) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO analyses (id, owner, name, commit_sha, config_hash, status, created_at)"
+                " VALUES (?, ?, ?, ?, ?, 'queued', ?)",
+                (analysis_id, owner, name, sha, config_hash, now()),
+            )
+            db.executemany(
+                "INSERT INTO stages (analysis_id, position, name, status) VALUES (?, ?, ?, 'waiting')",
+                [(analysis_id, i, stage) for i, stage in enumerate(stages)],
+            )
+
+    def find_reusable(self, owner: str, name: str, sha: str, config_hash: str) -> str | None:
+        """Find a finished or running analysis of the same commit with the same settings."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT id FROM analyses WHERE lower(owner) = lower(?) AND lower(name) = lower(?) AND commit_sha = ?"
+                " AND config_hash = ? AND status IN ('queued', 'running', 'complete') ORDER BY created_at DESC",
+                (owner, name, sha, config_hash),
+            ).fetchone()
+        return row["id"] if row else None
+
+    def set_status(self, analysis_id: str, status: str, error: str | None = None) -> None:
+        with self.connect() as db:
+            db.execute(
+                "UPDATE analyses SET status = ?, error = ?, finished_at = ? WHERE id = ?",
+                (status, error, now() if status in FINISHED else None, analysis_id),
+            )
+            if status in ("failed", "interrupted"):
+                db.execute(
+                    "UPDATE stages SET status = 'failed', finished_at = ? WHERE analysis_id = ? AND status = 'running'",
+                    (now(), analysis_id),
+                )
+
+    def interrupt_unfinished(self) -> None:
+        """Jobs live in memory, so any job still marked as running at startup was lost."""
+        with self.connect() as db:
+            rows = db.execute("SELECT id FROM analyses WHERE status IN ('queued', 'running')").fetchall()
+        for row in rows:
+            self.set_status(row["id"], "interrupted", "The server stopped during this analysis. Start it again.")
+
+    def start_stage(self, analysis_id: str, stage: str) -> None:
+        with self.connect() as db:
+            db.execute(
+                "UPDATE stages SET status = 'running', started_at = ? WHERE analysis_id = ? AND name = ?",
+                (now(), analysis_id, stage),
+            )
+
+    def finish_stage(self, analysis_id: str, stage: str, detail: str) -> None:
+        with self.connect() as db:
+            db.execute(
+                "UPDATE stages SET status = 'done', detail = ?, finished_at = ? WHERE analysis_id = ? AND name = ?",
+                (detail, now(), analysis_id, stage),
+            )
+
+    def progress(self, analysis_id: str) -> dict | None:
+        with self.connect() as db:
+            analysis = db.execute("SELECT * FROM analyses WHERE id = ?", (analysis_id,)).fetchone()
+            if analysis is None:
+                return None
+            stages = db.execute(
+                "SELECT name, status, detail, started_at, finished_at FROM stages WHERE analysis_id = ? ORDER BY position",
+                (analysis_id,),
+            ).fetchall()
+        return {**dict(analysis), "stages": [dict(stage) for stage in stages]}
+
+    def files(self, analysis_id: str) -> list[dict]:
+        """List files without their text, most important first."""
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT path, size, skip_reason, language, problem, file_id, reasons FROM files WHERE analysis_id = ?"
+                " ORDER BY score IS NULL, score DESC, path",
+                (analysis_id,),
+            ).fetchall()
+        return [{**dict(row), "reasons": json.loads(row["reasons"])} for row in rows]
+
+    def file(self, analysis_id: str, path: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT path, language, text, skip_reason, problem, file_id, reasons FROM files"
+                " WHERE analysis_id = ? AND path = ?",
+                (analysis_id, path),
+            ).fetchone()
+            if row is None:
+                return None
+            symbols = db.execute(
+                "SELECT kind, name, qualname, start_line, end_line FROM symbols WHERE analysis_id = ? AND path = ?"
+                " ORDER BY start_line, end_line DESC",
+                (analysis_id, path),
+            ).fetchall()
+        return {**dict(row), "reasons": json.loads(row["reasons"]), "symbols": [dict(s) for s in symbols]}
+
+    def save_artifact(self, analysis_id: str, name: str, content: str) -> None:
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO artifacts VALUES (?, ?, ?)", (analysis_id, name, content))
+
+    def artifact(self, analysis_id: str, name: str) -> str | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT content FROM artifacts WHERE analysis_id = ? AND name = ?", (analysis_id, name)
+            ).fetchone()
+        return row["content"] if row else None

@@ -1,52 +1,64 @@
-import { CircleCheck, CircleMinus } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { startAnalysis } from './api.js'
+import Results from './components/Results.jsx'
+import UrlForm from './components/UrlForm.jsx'
 
-// Phase 0 page: shows that the frontend reaches the backend and which providers are ready.
+// The open analysis lives in the address bar, so reload and the back button work.
+const idFromAddress = () => new URLSearchParams(window.location.search).get('analysis')
+
 export default function App() {
-  const [health, setHealth] = useState(null)
-  const [failed, setFailed] = useState(false)
+  const [analysisId, setAnalysisId] = useState(idFromAddress)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
 
   useEffect(() => {
-    fetch('/api/health')
-      .then((response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        return response.json()
-      })
-      .then(setHealth)
-      .catch(() => setFailed(true))
+    const update = () => setAnalysisId(idFromAddress())
+    window.addEventListener('popstate', update)
+    return () => window.removeEventListener('popstate', update)
   }, [])
 
+  function open(id) {
+    window.history.pushState(null, '', id ? `?analysis=${id}` : window.location.pathname)
+    setAnalysisId(id)
+  }
+
+  async function analyse(url) {
+    setBusy(true)
+    setError(null)
+    try {
+      open((await startAnalysis(url)).id)
+    } catch (problem) {
+      setError(problem.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <main className="mx-auto max-w-2xl px-6 py-16">
-      <h1 className="text-3xl font-semibold text-primary">RepoLens</h1>
-      <p className="mt-3">Setup check. Repository analysis is not built yet.</p>
-
-      <h2 className="mt-10 text-lg font-semibold">Model providers</h2>
-      {failed && (
-        <p role="alert" className="mt-3">
-          The backend did not respond. Start both servers with <code className="font-mono">python scripts/dev.py</code>.
-        </p>
-      )}
-      {!failed && !health && <p className="mt-3">Checking the backend...</p>}
-      {health && (
-        <ul className="mt-3 divide-y divide-line border-y border-line">
-          {health.providers.map(({ name, usable, reason }) => (
-            <li key={name} className="flex items-center gap-3 py-3">
-              {usable ? (
-                <CircleCheck aria-hidden="true" size={18} className="shrink-0 text-primary" />
-              ) : (
-                <CircleMinus aria-hidden="true" size={18} className="shrink-0 text-secondary" />
-              )}
-              <span className="w-16 shrink-0 font-mono text-sm">{name}</span>
-              <span>{usable ? 'Key found, not tested' : `Not available: ${reason}`}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <p className="mt-10 text-sm">
-        Public repositories only: free LLM providers may use submitted code.
-      </p>
-    </main>
+    <div className={`flex flex-col ${analysisId ? 'h-dvh' : 'min-h-dvh'}`}>
+      <header className="flex items-center justify-between border-b border-line px-6 py-3">
+        <button type="button" onClick={() => open(null)} className="min-h-11 text-lg font-semibold text-primary">
+          RepoLens
+        </button>
+        {analysisId && (
+          <button type="button" onClick={() => open(null)} className="min-h-11 text-sm font-semibold text-primary hover:underline">
+            New analysis
+          </button>
+        )}
+      </header>
+      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {analysisId ? (
+          <Results key={analysisId} analysisId={analysisId} onRestart={() => open(null)} />
+        ) : (
+          <div className="w-full max-w-3xl px-6 py-14 sm:py-24">
+            <h1 className="text-3xl font-semibold text-balance sm:text-4xl">Find your way around an unfamiliar codebase</h1>
+            <p className="mt-4 mb-10 max-w-prose text-lg">
+              RepoLens downloads a public repository, reads its code without running it, and shows which files matter most.
+            </p>
+            <UrlForm onSubmit={analyse} busy={busy} error={error} />
+          </div>
+        )}
+      </main>
+    </div>
   )
 }

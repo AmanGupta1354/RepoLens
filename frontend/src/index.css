@@ -1,18 +1,31 @@
 @import 'tailwindcss';
 
-/* Design tokens. The accent is only for evidence: cited lines and the active citation. */
+/* Design tokens. The accent is only for evidence: highlighted code lines. */
 @theme {
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --color-primary: #0f4c4a;
+  --color-primary-dark: #0a3634;
   --color-secondary: #5b7c7a;
+  --color-secondary-dark: #48625f;
   --color-accent: #f2c230;
+  --color-danger: #a3261c;
   --color-paper: #f6f8f8;
   --color-ink: #14201f;
   --color-line: #d5dedd;
+  --color-line-dark: #9db0ae;
 }
 
 body {
   background: var(--color-paper);
   color: var(--color-ink);
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }

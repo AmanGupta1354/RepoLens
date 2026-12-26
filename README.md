@@ -15,7 +15,7 @@ RepoLens is being built in phases.
 | Phase | What it adds | State |
 |---|---|---|
 | 0 | Project setup, configuration, provider check | Done |
-| 1 | Safe download, code parsing, dependency graph, file tree | Planned |
+| 1 | Safe download, code parsing, dependency graph, file tree | Done |
 | 2 | LLM router with rate limits, fallbacks and caching | Planned |
 | 3 | Search, summary and chat | Planned |
 | 4 | Architecture diagram | Planned |
@@ -67,7 +67,8 @@ Free keys: [NVIDIA](https://build.nvidia.com), [Gemini](https://aistudio.google.
 python scripts/check_providers.py
 ```
 
-This sends one tiny request to each configured model and reports which ones answer.
+This sends one tiny request to each configured model and reports which ones answer. It can take up to 90 seconds,
+because some free models are slow.
 
 **4. Start the app**
 
@@ -76,6 +77,23 @@ python scripts/dev.py
 ```
 
 Open http://localhost:5173. Press Ctrl+C to stop.
+
+## What it does today
+
+Phase 1 uses no AI models, so it works without any keys.
+
+1. **Download.** Accepts only `https://github.com/owner/repo`. Files are read straight from Git's storage and never
+   checked out, so hooks, submodules and symlinks in the repository have no effect. Limits: 100 MB, 3,000 readable
+   files and 1 MB per file. Vendored, generated, minified, binary and lock files are skipped, with the reason shown.
+2. **Parse.** [Tree-sitter](https://tree-sitter.github.io) finds functions, classes, imports, calls and HTTP routes
+   in Python, JavaScript, TypeScript, JSX and TSX, with exact line numbers.
+3. **Connect and rank.** Imports, calls and frontend-to-backend requests become a graph. PageRank orders the files,
+   with boosts for entry points, HTTP handlers and security-sensitive code.
+
+The same commit is not analysed twice. Results are stored in `data/` on your computer.
+
+Known limits: calls on objects of unknown type are matched by name only and marked as uncertain, and routes defined by
+file location (such as in Next.js) are not detected.
 
 ## Tests
 
@@ -98,4 +116,5 @@ npm --prefix frontend test
 
 ## Built with
 
-Python, FastAPI and Pydantic on the backend; React, Vite and Tailwind CSS on the frontend.
+Python, FastAPI, Pydantic, LangGraph, SQLite, Tree-sitter and NetworkX on the backend; React, Vite and Tailwind CSS on
+the frontend.

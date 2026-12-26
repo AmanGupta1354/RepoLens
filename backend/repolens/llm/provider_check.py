@@ -13,7 +13,7 @@ from openai import APIStatusError, OpenAI, OpenAIError
 
 from repolens.settings import Settings
 
-TIMEOUT_SECONDS = 45
+TIMEOUT_SECONDS = 90  # some free models need over a minute even for one word
 # Reasoning models spend hidden tokens before they answer, so allow some room.
 MAX_OUTPUT_TOKENS = 512
 
