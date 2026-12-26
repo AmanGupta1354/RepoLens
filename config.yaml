@@ -23,6 +23,10 @@ models:
   kimi: { provider: nvidia, id: moonshotai/kimi-k3.1-pro, thinking_tokens: 4000 }
   glm: { provider: nvidia, id: z-ai/glm-5.3-flash, thinking_tokens: 4000 }
   nemotron: { provider: nvidia, id: nvidia/nemotron-3.5-super-vl-120b-a12b, thinking_tokens: 4000 }
+  nemotron_fast:                   # the same model without hidden reasoning, for writing jobs
+    provider: nvidia
+    id: nvidia/nemotron-3.5-super-vl-120b-a12b
+    params: { chat_template_kwargs: { enable_thinking: false } }
   hydrogen:
     provider: gemini
     id: gemini-4-hydrogen
@@ -46,19 +50,34 @@ models:
     kind: embedding
     query_params: { input_type: query }
     document_params: { input_type: passage }
-  gemini_embed: { provider: gemini, id: gemini-embedding-2, kind: embedding }
-  nomic_embed: { provider: ollama, id: nomic-embed-text, kind: embedding }
+  gemini_embed:
+    provider: gemini
+    id: gemini-embedding-2
+    kind: embedding
+    limits: { rpm: 100, rpd: 1000, tpm: 30000 }   # rpm confirmed by a 429; rpd and tpm are assumed
+    each_text_is_a_request: true
+    max_texts: 300                 # about 3 minutes and a third of a day of quota
+    params: { dimensions: 768 }
+    query_template: "task: code retrieval | query: {text}"
+    document_template: "title: {title} | text: {text}"
+  nomic_embed:
+    provider: ollama
+    id: nomic-embed-text
+    kind: embedding
+    query_template: "search_query: {text}"
+    document_template: "search_document: {text}"
 
 # First choice, then fallbacks in order.
 roles:
   reviewer: [kimi, glm, nemotron, flash_lite]
   architect: [kimi, glm, nemotron, flash_lite]
-  summary: [kimi, glm, nemotron, flash_lite]
+  summary: [kimi, glm, nemotron_fast, flash_lite]
   verifier: [hydrogen, glm, nemotron, flash_lite]
-  file_notes: [flash_lite, glm, nemotron]
+  file_notes: [flash_lite, glm, nemotron_fast]
   chat: [gpt_oss, flash_lite]
   embeddings: [nemotron_embed, gemini_embed, nomic_embed]
 
 budget:
   max_calls: 40
+  max_seconds: 600                 # after this, return what is ready and mark it partial
   max_calls_per_model: { hydrogen: 6 }

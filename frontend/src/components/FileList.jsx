@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { buildTree } from '../fileTree.js'
 
-function FileButton({ file, label, selected, onSelect, indent = 0 }) {
+function FileButton({ file, label, note, selected, onSelect, indent = 0 }) {
   const active = file.path === selected
   return (
     <button
@@ -16,6 +16,7 @@ function FileButton({ file, label, selected, onSelect, indent = 0 }) {
       }`}
     >
       {label}
+      {note && <span className={`line-clamp-2 font-sans whitespace-normal ${active ? '' : 'text-secondary-dark'}`}>{note}</span>}
     </button>
   )
 }
@@ -95,7 +96,7 @@ export default function FileList({ files, selected, onSelect }) {
           <ol aria-label="Files by importance">
             {ranked.map((file, index) => (
               <li key={file.path}>
-                <FileButton file={file} label={`${index + 1}. ${file.path}`} selected={selected} onSelect={onSelect} />
+                <FileButton file={file} label={`${index + 1}. ${file.path}`} note={file.note} selected={selected} onSelect={onSelect} />
               </li>
             ))}
           </ol>

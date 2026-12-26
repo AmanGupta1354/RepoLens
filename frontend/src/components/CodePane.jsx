@@ -1,9 +1,10 @@
-import { ArrowLeft } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { getFile } from '../api.js'
 
-// Shows one file. `range` ({ start, end }) highlights lines and scrolls to them.
-export default function CodePane({ analysisId, path, onClose }) {
+// Shows the file at target.path, with lines target.start to target.end highlighted.
+export default function CodePane({ analysisId, target, onClose }) {
+  const { path } = target
   const [file, setFile] = useState(null)
   const [error, setError] = useState(null)
   const [range, setRange] = useState(null)
@@ -13,7 +14,6 @@ export default function CodePane({ analysisId, path, onClose }) {
     let current = true // ignore a slow answer for a file the user has already left
     setFile(null)
     setError(null)
-    setRange(null)
     getFile(analysisId, path)
       .then((result) => current && setFile(result))
       .catch((problem) => current && setError(problem.message))
@@ -22,9 +22,18 @@ export default function CodePane({ analysisId, path, onClose }) {
     }
   }, [analysisId, path])
 
+  // Runs for every click, even on the same citation, because each click makes a new target.
+  useEffect(() => setRange(target.start ? { start: target.start, end: target.end } : null), [target])
+
   useEffect(() => {
     firstLine.current?.scrollIntoView?.({ block: 'center' })
-  }, [range])
+  }, [range, file])
+
+  useEffect(() => {
+    const onKeyDown = (event) => event.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   function jump(event) {
     const symbol = file.symbols[Number(event.target.value)]
@@ -33,19 +42,19 @@ export default function CodePane({ analysisId, path, onClose }) {
 
   const lines = file?.text?.replace(/\n$/, '').split('\n')
   return (
-    <section aria-label={`Contents of ${path}`} className="flex min-h-0 min-w-0 flex-col">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2">
-        <button type="button" onClick={onClose} className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary lg:hidden">
-          <ArrowLeft aria-hidden="true" size={18} /> Files
+    <section aria-label={`Contents of ${path}`} className="fixed inset-0 z-10 flex min-h-0 min-w-0 flex-col bg-paper lg:static">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 pr-4 pl-2">
+        <button type="button" onClick={onClose} aria-label="Close this file" className="inline-flex size-11 shrink-0 items-center justify-center text-primary hover:bg-line/60 lg:size-9">
+          <X aria-hidden="true" size={18} />
         </button>
-        <h2 className="min-w-0 font-mono text-sm font-normal break-all">{path}</h2>
+        <h2 className="min-w-0 flex-1 basis-56 font-mono text-sm font-normal break-all">{path}</h2>
         {file?.symbols.length > 0 && (
           <select
             aria-label="Go to a function or class"
             defaultValue=""
             onChange={jump}
             key={path}
-            className="ml-auto min-h-9 max-w-64 rounded border border-secondary bg-white px-2 text-sm"
+            className="min-h-9 max-w-full sm:max-w-52 rounded border border-secondary bg-white px-2 text-sm"
           >
             <option value="">Go to...</option>
             {file.symbols.map((symbol, index) => (
@@ -55,8 +64,9 @@ export default function CodePane({ analysisId, path, onClose }) {
             ))}
           </select>
         )}
-        {file?.reasons.length > 0 && <p className="w-full text-sm text-secondary-dark">Ranked as: {file.reasons.join('; ')}</p>}
-        {file?.problem && <p className="w-full text-sm text-danger">This file {file.problem}, so some functions may be missing.</p>}
+        {file?.note && <p className="w-full pl-2 text-sm">{file.note}</p>}
+        {file?.reasons.length > 0 && <p className="w-full pl-2 text-sm text-secondary-dark">Ranked as: {file.reasons.join('; ')}</p>}
+        {file?.problem && <p className="w-full pl-2 text-sm text-danger">This file {file.problem}, so some functions may be missing.</p>}
       </header>
 
       {error && <p role="alert" className="p-4 text-danger">{error}</p>}

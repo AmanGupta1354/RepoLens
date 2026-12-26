@@ -21,6 +21,7 @@ def build_repo_map(
     edges: list[Edge],
     routes: list[FullRoute],
     max_tokens: int = 5000,
+    notes: dict[str, str] | None = None,
 ) -> str:
     ids = assign_file_ids(ranked)
     uses, used_by = defaultdict(set), defaultdict(set)
@@ -36,6 +37,8 @@ def build_repo_map(
     for file in ranked:
         symbols = [s for s in facts[file.path].symbols if s.qualname.count(".") <= (s.kind == "method")]
         lines = [f"{ids[file.path]} {file.path}" + (f" [{'; '.join(file.reasons)}]" if file.reasons else "")]
+        if notes and file.path in notes:
+            lines.append(f"  note: {notes[file.path]}")
         if symbols:
             shown = ", ".join(f"{s.qualname}:{s.start}-{s.end}" for s in symbols[:MAX_SYMBOLS])
             lines.append(f"  defines: {shown}" + more(symbols, MAX_SYMBOLS))

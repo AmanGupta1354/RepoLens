@@ -18,9 +18,17 @@ MAX_REPLY_SECONDS = 300  # even a model that keeps talking must finish by then
 @dataclass
 class Completion:
     text: str
-    cut_off: bool  # the model ran out of output room
+    problem: str  # why the reply cannot be used, or ""
     input_tokens: int
     output_tokens: int  # includes hidden reasoning when the provider reports it
+
+
+@dataclass
+class Embeddings:
+    vectors: list[list[float]]
+    problem: str
+    input_tokens: int
+    output_tokens: int = 0
 
 
 def make_client(settings: Settings, provider_name: str, http_client: httpx.Client | None = None) -> OpenAI:
@@ -69,7 +77,26 @@ def stream_chat(
     input_tokens = usage.prompt_tokens if usage else sum(estimate_tokens(m["content"]) for m in messages)
     # Some providers leave reasoning out of completion_tokens but include it in the total.
     output_tokens = max(usage.completion_tokens, usage.total_tokens - input_tokens) if usage else estimate_tokens(text)
-    return Completion(text.strip(), finish_reason == "length", input_tokens, output_tokens)
+    text = text.strip()
+    problem = "ran out of output room" if finish_reason == "length" else "" if text else "sent an empty reply"
+    return Completion(text, problem, input_tokens, output_tokens)
+
+
+def embed_texts(client: OpenAI, model: Model, texts: list[str], extra: dict[str, str]) -> Embeddings:
+    reply = client.embeddings.create(
+        model=model.id,
+        input=texts,
+        encoding_format="float",
+        extra_body=(model.params | extra) or None,
+        timeout=httpx.Timeout(model.silence_seconds, connect=CONNECT_SECONDS),
+    )
+    # Gemini leaves out the index when it is 0, so a missing one means 0.
+    by_index = {item.index or 0: item.embedding for item in reply.data}
+    # A gap would attach vectors to the wrong code, so treat it as a failure.
+    problem = "" if sorted(by_index) == list(range(len(texts))) else "sent vectors that do not match the texts"
+    vectors = [by_index[i] for i in sorted(by_index)]
+    tokens = reply.usage.prompt_tokens if reply.usage else sum(estimate_tokens(text) for text in texts)
+    return Embeddings(vectors, problem, tokens)
 
 
 def hide_keys(text: str, settings: Settings) -> str:

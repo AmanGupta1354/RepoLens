@@ -27,6 +27,15 @@ export const getAnalysis = (id) => request(`/api/analyses/${encodeURIComponent(i
 export const getFile = (id, path) =>
   request(`/api/analyses/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`)
 
+export const getChat = (id) => request(`/api/analyses/${encodeURIComponent(id)}/chat`)
+
+export const askQuestion = (id, question) =>
+  request(`/api/analyses/${encodeURIComponent(id)}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question }),
+  })
+
 export const FINISHED = ['complete', 'partial', 'failed', 'interrupted']
 
 // Calls onProgress on every update. Returns a function that stops listening.

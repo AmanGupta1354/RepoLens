@@ -1,0 +1,40 @@
+import { useRef } from 'react'
+
+// Follows the usual tab pattern: Tab reaches the active tab, and the arrow keys move between tabs.
+export default function Tabs({ tabs, selected, onSelect }) {
+  const buttons = useRef({})
+
+  function onKeyDown(event) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+    if (!step) return
+    const place = tabs.findIndex(([key]) => key === selected)
+    const [next] = tabs[(place + step + tabs.length) % tabs.length]
+    onSelect(next)
+    buttons.current[next].focus()
+  }
+
+  return (
+    <div role="tablist" aria-label="Results" onKeyDown={onKeyDown} className="flex gap-6 border-b border-line px-6">
+      {tabs.map(([key, label]) => (
+        <button
+          key={key}
+          ref={(element) => {
+            buttons.current[key] = element
+          }}
+          type="button"
+          role="tab"
+          id={`tab-${key}`}
+          aria-selected={selected === key}
+          aria-controls={`panel-${key}`}
+          tabIndex={selected === key ? 0 : -1}
+          onClick={() => onSelect(key)}
+          className={`-mb-px min-h-11 border-b-2 ${
+            selected === key ? 'border-primary font-semibold' : 'border-transparent text-secondary-dark hover:text-ink'
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}

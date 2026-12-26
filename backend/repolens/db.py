@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from array import array
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -44,6 +45,23 @@ CREATE TABLE IF NOT EXISTS artifacts (
     name TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (analysis_id, name)
 );
 CREATE TABLE IF NOT EXISTS llm_cache (key TEXT PRIMARY KEY, reply TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS vector_cache (key TEXT PRIMARY KEY, vector BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS chunks (
+    id INTEGER PRIMARY KEY, analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    commit_sha TEXT NOT NULL, path TEXT NOT NULL, symbol TEXT NOT NULL, kind TEXT NOT NULL,
+    start_line INTEGER NOT NULL, end_line INTEGER NOT NULL, text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chunks_by_file ON chunks (analysis_id, path, start_line);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunk_words USING fts5(name, body, tokenize = 'porter unicode61');
+CREATE TABLE IF NOT EXISTS file_notes (
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    path TEXT NOT NULL, note TEXT NOT NULL, PRIMARY KEY (analysis_id, path)
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY, analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, citations TEXT NOT NULL,
+    answered INTEGER NOT NULL, model TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS llm_calls (
     id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, analysis_id TEXT, role TEXT NOT NULL, model TEXT NOT NULL,
     status TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, seconds REAL NOT NULL,
@@ -132,11 +150,11 @@ class Database:
                 (now(), analysis_id, stage),
             )
 
-    def finish_stage(self, analysis_id: str, stage: str, detail: str) -> None:
+    def finish_stage(self, analysis_id: str, stage: str, detail: str, status: str = "done") -> None:
         with self.connect() as db:
             db.execute(
-                "UPDATE stages SET status = 'done', detail = ?, finished_at = ? WHERE analysis_id = ? AND name = ?",
-                (detail, now(), analysis_id, stage),
+                "UPDATE stages SET status = ?, detail = ?, finished_at = ? WHERE analysis_id = ? AND name = ?",
+                (status, detail, now(), analysis_id, stage),
             )
 
     def progress(self, analysis_id: str) -> dict | None:
@@ -154,7 +172,8 @@ class Database:
         """List files without their text, most important first."""
         with self.connect() as db:
             rows = db.execute(
-                "SELECT path, size, skip_reason, language, problem, file_id, reasons FROM files WHERE analysis_id = ?"
+                "SELECT path, size, skip_reason, language, problem, file_id, reasons, note FROM files"
+                " LEFT JOIN file_notes USING (analysis_id, path) WHERE analysis_id = ?"
                 " ORDER BY score IS NULL, score DESC, path",
                 (analysis_id,),
             ).fetchall()
@@ -163,8 +182,8 @@ class Database:
     def file(self, analysis_id: str, path: str) -> dict | None:
         with self.connect() as db:
             row = db.execute(
-                "SELECT path, language, text, skip_reason, problem, file_id, reasons FROM files"
-                " WHERE analysis_id = ? AND path = ?",
+                "SELECT path, language, text, skip_reason, problem, file_id, reasons, note FROM files"
+                " LEFT JOIN file_notes USING (analysis_id, path) WHERE analysis_id = ? AND path = ?",
                 (analysis_id, path),
             ).fetchone()
             if row is None:
@@ -235,3 +254,24 @@ class Database:
                 "SELECT requests, tokens FROM daily_usage WHERE day = ? AND scope = ?", (day, scope)
             ).fetchone()
         return (row["requests"], row["tokens"]) if row else (0, 0)
+
+    def cached_vectors(self, keys: list[str]) -> dict[str, list[float]]:
+        marks = ",".join("?" * len(keys))
+        with self.connect() as db:
+            rows = db.execute(f"SELECT key, vector FROM vector_cache WHERE key IN ({marks})", keys).fetchall()
+        return {row["key"]: array("f", row["vector"]).tolist() for row in rows}
+
+    def cache_vectors(self, vectors: dict[str, list[float]]) -> None:
+        rows = [(key, array("f", vector).tobytes()) for key, vector in vectors.items()]
+        with self.connect() as db:
+            db.executemany("INSERT OR REPLACE INTO vector_cache VALUES (?, ?)", rows)
+
+    def model_usage(self, analysis_id: str) -> dict:
+        """Count the LLM requests of an analysis. Chat and embeddings are not part of its budget."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT count(*) AS calls, coalesce(sum(input_tokens + output_tokens), 0) AS tokens FROM llm_calls"
+                " WHERE analysis_id = ? AND status IN ('ok', 'error') AND role NOT IN ('chat', 'embeddings')",
+                (analysis_id,),
+            ).fetchone()
+        return dict(row)

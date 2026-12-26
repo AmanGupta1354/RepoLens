@@ -35,7 +35,10 @@ def main() -> int:
             if p.poll() is None:
                 p.terminate()
         for p in processes:
-            p.wait(timeout=10)
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:  # it may be waiting for a slow model
+                p.kill()
 
 
 if __name__ == "__main__":

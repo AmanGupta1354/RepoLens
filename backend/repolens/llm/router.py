@@ -10,8 +10,9 @@ import logging
 import random
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from typing import NamedTuple, TypeVar
 
 import httpx
 from openai import APIStatusError, OpenAI, OpenAIError
@@ -27,6 +28,7 @@ from repolens.tokens import estimate_tokens
 
 log = logging.getLogger("repolens.llm")
 
+EMBED_BATCH = 25  # with 600-token pieces, one batch stays under 30K tokens a minute
 MAX_ATTEMPTS = 3  # tries on one model before moving to the next
 BACKOFF_SECONDS = 2.0  # doubles after each failure
 DAILY_LIMIT_PAUSE = 3600.0  # after "daily quota used up", look again in an hour
@@ -34,6 +36,13 @@ REFUSED = {401, 403, 404}  # bad key, no access or no such model: trying again c
 WORTH_RETRYING = {408, 409, 425, 429}
 
 Messages = list[dict[str, str]]
+Vector = list[float]
+Result = TypeVar("Result", llm_client.Completion, llm_client.Embeddings)
+
+
+class Document(NamedTuple):
+    title: str
+    text: str
 
 
 @dataclass(frozen=True)
@@ -100,7 +109,7 @@ class LlmRouter:
                 reply = self.ask_model(name, request, messages, budget)
             except ModelFailed as failure:
                 reasons.append(f"{name}: {failure}")
-                self.note(name, request, budget, "fallback", str(failure))
+                self.note(name, request.role, budget, "fallback", str(failure))
                 log.warning("%s: %s failed (%s)", request.role, name, failure)
                 continue
             self.db.cache_reply(self.cache_key(name, request, messages), reply.text)
@@ -123,7 +132,7 @@ class LlmRouter:
         try:
             return LlmReply(name, text, parse_json(text, request.schema))
         except ValueError as problem:
-            self.note(name, request, budget, "repair", f"invalid JSON: {short(problem)}")
+            self.note(name, request.role, budget, "repair", f"invalid JSON: {short(problem)}")
             repair = f"That reply was not valid: {short(problem)}\nSend the corrected JSON object only."
         messages = [*messages, {"role": "assistant", "content": text}, {"role": "user", "content": repair}]
         text = self.send(name, request, messages, budget)
@@ -133,47 +142,109 @@ class LlmRouter:
             raise ModelFailed(f"invalid JSON after one repair: {short(problem)}") from None
 
     def send(self, name: str, request: LlmRequest, messages: Messages, budget: Budget) -> str:
-        """Send to one model, retrying short problems. Raises ModelFailed when it is time to move on."""
         model = self.settings.config.models[name]
-        if model.provider not in self.clients:
-            raise ModelFailed(self.settings.why_unusable(model.provider))
         tokens = sum(estimate_tokens(m["content"]) for m in messages) + request.max_output_tokens + model.thinking_tokens
 
+        def chat(client: OpenAI) -> llm_client.Completion:
+            return llm_client.stream_chat(client, model, messages, request.max_output_tokens, self.clock)
+
+        return self.call(name, request.role, chat, tokens, request.max_wait, budget).text
+
+    def call(
+        self,
+        name: str,
+        role: str,
+        send: Callable[[OpenAI], Result],
+        tokens: int,
+        max_wait: float,
+        budget: Budget,
+        requests: int = 1,
+    ) -> Result:
+        """Send to one model, retrying short problems. Raises ModelFailed when it is time to move on."""
+        provider = self.settings.config.models[name].provider
+        if provider not in self.clients:
+            raise ModelFailed(self.settings.why_unusable(provider))
         for attempt in range(1, MAX_ATTEMPTS + 1):
             if not self.breaker.allows(name):
                 raise ModelFailed("paused after repeated failures")
             if not budget.take(name):
                 raise ModelFailed("its share of this analysis's budget is used up")
             try:
-                sent = self.limiter.reserve(name, tokens, request.max_wait)
+                sent = self.limiter.reserve(name, tokens, max_wait, requests)
             except LimitReached as limit:
                 budget.give_back(name)
                 raise ModelFailed(str(limit)) from None
 
             started = self.clock()
             try:
-                done = llm_client.stream_chat(
-                    self.clients[model.provider], model, messages, request.max_output_tokens, self.clock
-                )
+                done = send(self.clients[provider])
             except (OpenAIError, httpx.HTTPError) as error:
                 reason = llm_client.describe_error(error, self.settings)
-                self.note(name, request, budget, "error", reason, seconds=self.clock() - started)
-                wait = self.seconds_before_retry(name, error, reason, attempt, request.max_wait)
-                self.sleep(wait)
+                self.note(name, role, budget, "error", reason, seconds=self.clock() - started)
+                self.sleep(self.seconds_before_retry(name, error, reason, attempt, max_wait))
                 continue
 
             self.limiter.settle(sent, done.input_tokens + done.output_tokens)
-            problem = "ran out of output room" if done.cut_off else "" if done.text else "sent an empty reply"
             self.note(
-                name, request, budget, "error" if problem else "ok", problem,
+                name, role, budget, "error" if done.problem else "ok", done.problem,
                 input_tokens=done.input_tokens, output_tokens=done.output_tokens, seconds=self.clock() - started,
             )  # fmt: skip
-            if problem:
+            if done.problem:
                 self.breaker.failure(name)
-                raise ModelFailed(problem)
+                raise ModelFailed(done.problem)
             self.breaker.success(name)
-            return done.text
+            return done
         raise ModelFailed(f"failed {MAX_ATTEMPTS} times, last: {reason}")
+
+    def embed_documents(self, documents: list[Document], budget: Budget) -> Iterator[tuple[str, int, list[Vector]]]:
+        """Yield (model, position of the first document, vectors) for each batch, most important first.
+
+        All vectors come from one model, because vectors from different models cannot be
+        compared. If that model stops halfway, we stop too and keep what we have.
+        """
+        reasons = []
+        for name in self.settings.config.roles["embeddings"]:
+            started = False
+            wanted = documents[: self.settings.config.models[name].max_texts]
+            try:
+                for start in range(0, len(wanted), EMBED_BATCH):
+                    vectors = self.embed(name, wanted[start : start + EMBED_BATCH], budget)
+                    started = True
+                    yield name, start, vectors
+                return
+            except ModelFailed as failure:
+                reasons.append(f"{name}: {failure}")
+                self.note(name, "embeddings", budget, "stopped" if started else "fallback", str(failure))
+                if started:
+                    return
+        raise AllModelsFailed("embeddings", reasons)
+
+    def embed_question(self, name: str, question: str, budget: Budget, max_wait: float) -> Vector:
+        """Embed with the model that built the index. Raises ModelFailed, never tries another model."""
+        return self.embed(name, [Document("", question)], budget, max_wait, is_question=True)[0]
+
+    def embed(
+        self, name: str, documents: list[Document], budget: Budget, max_wait: float = 90, is_question: bool = False
+    ) -> list[Vector]:
+        model = self.settings.config.models[name]
+        template = model.query_template if is_question else model.document_template
+        extra = model.query_params if is_question else model.document_params
+        texts = [template.replace("{title}", d.title or "none").replace("{text}", d.text) for d in documents]
+        keys = [hashlib.sha256(json.dumps([model.id, model.params, extra, t]).encode()).hexdigest() for t in texts]
+
+        known = self.db.cached_vectors(keys)
+        missing = {key: text for key, text in zip(keys, texts) if key not in known}
+        if missing:
+            tokens = sum(estimate_tokens(text) for text in missing.values())
+            count = len(missing) if model.each_text_is_a_request else 1
+
+            def send(client: OpenAI) -> llm_client.Embeddings:
+                return llm_client.embed_texts(client, model, list(missing.values()), extra)
+
+            new = dict(zip(missing, self.call(name, "embeddings", send, tokens, max_wait, budget, count).vectors))
+            self.db.cache_vectors(new)
+            known |= new
+        return [known[key] for key in keys]
 
     def seconds_before_retry(self, name: str, error: Exception, reason: str, attempt: int, max_wait: float) -> float:
         """Decide between trying again and giving up on this model."""
@@ -198,13 +269,13 @@ class LlmRouter:
             raise ModelFailed(reason)
         return backoff
 
-    def note(self, name: str, request: LlmRequest, budget: Budget, status: str, reason: str, **numbers) -> None:
+    def note(self, name: str, role: str, budget: Budget, status: str, reason: str, **numbers) -> None:
         """Log what happened. Reasons have already had keys removed.
 
         "ok" and "error" are real requests. "repair" and "fallback" explain what was decided next.
         """
         self.db.log_llm_call(
-            analysis_id=budget.analysis_id, role=request.role, model=name, status=status, reason=reason, **numbers
+            analysis_id=budget.analysis_id, role=role, model=name, status=status, reason=reason, **numbers
         )
 
 

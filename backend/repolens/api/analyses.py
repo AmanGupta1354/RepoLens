@@ -14,12 +14,13 @@ from repolens.db import FINISHED, Database
 from repolens.ingest import git_fetch
 from repolens.ingest.git_fetch import IngestError
 from repolens.ingest.github_url import InvalidRepoUrl, parse_github_url
+from repolens.llm.prompting import prompt_files_hash
 from repolens.pipeline.graph import STAGES
 from repolens.settings import ROOT
 
 router = APIRouter(prefix="/api/analyses")
 
-PIPELINE_VERSION = "1"  # raise this when the analysis changes, so old results are not reused
+PIPELINE_VERSION = "2"  # raise this when the analysis changes, so old results are not reused
 POLL_SECONDS = 0.3
 KEEP_ALIVE_SECONDS = 15
 
@@ -35,7 +36,7 @@ class StartedAnalysis(BaseModel):
 
 def config_hash() -> str:
     config = (ROOT / "config.yaml").read_bytes().replace(b"\r\n", b"\n")
-    return hashlib.sha256(PIPELINE_VERSION.encode() + config).hexdigest()[:16]
+    return hashlib.sha256(PIPELINE_VERSION.encode() + config + prompt_files_hash().encode()).hexdigest()[:16]
 
 
 def load_progress(db: Database, analysis_id: str) -> dict:
@@ -71,7 +72,13 @@ async def start_analysis(body: NewAnalysis, request: Request, response: Response
 @router.get("/{analysis_id}")
 def get_analysis(analysis_id: str, request: Request) -> dict:
     db: Database = request.app.state.db
-    return {**load_progress(db, analysis_id), "files": db.files(analysis_id)}
+    summary = db.artifact(analysis_id, "summary")
+    return {
+        **load_progress(db, analysis_id),
+        "files": db.files(analysis_id),
+        "summary": json.loads(summary) if summary else None,
+        "usage": db.model_usage(analysis_id),
+    }
 
 
 @router.get("/{analysis_id}/events")

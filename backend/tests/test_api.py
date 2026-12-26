@@ -6,6 +6,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from fakes import FakeModels
 from repolens.db import Database
 from repolens.ingest import git_fetch
 from repolens.ingest.git_fetch import IngestError, SourceFile
@@ -27,15 +28,29 @@ def database(tmp_path):
 
 
 @pytest.fixture
-def client(database, monkeypatch):
+def models(settings):
+    return FakeModels(settings)
+
+
+@pytest.fixture
+def client(database, settings, models, monkeypatch):
     monkeypatch.setattr(git_fetch, "latest_commit", lambda url: "a" * 40)
     monkeypatch.setattr(graph, "download", lambda url, sha: FILES)
-    with TestClient(create_app(database)) as client:
+    with TestClient(create_app(database, settings, models.client())) as client:
         yield client
 
 
+def analyse(client):
+    analysis_id = client.post("/api/analyses", json={"url": URL}).json()["id"]
+    return analysis_id, wait(client, analysis_id)
+
+
+def stages(body):
+    return {s["name"]: s["status"] for s in body["stages"]}
+
+
 def wait(client, analysis_id):
-    for _ in range(200):
+    for _ in range(500):
         body = client.get(f"/api/analyses/{analysis_id}").json()
         if body["status"] not in ("queued", "running"):
             return body
@@ -48,7 +63,7 @@ def test_analysis_runs_to_the_end(client):
     assert (started.status_code, started.json()["reused"]) == (201, False)
     body = wait(client, started.json()["id"])
     assert (body["status"], body["owner"], body["commit_sha"]) == ("complete", "someone", "a" * 40)
-    assert [(s["name"], s["status"]) for s in body["stages"]] == [("download", "done"), ("parse", "done"), ("map", "done")]
+    assert stages(body) == dict.fromkeys(graph.STAGES, "done")
     assert body["stages"][0]["detail"] == "3 files read, 1 skipped"
     files = {f["path"]: f for f in body["files"]}
     assert files["app/main.py"]["file_id"] in ("F1", "F2")
@@ -125,12 +140,105 @@ def test_unexpected_errors_do_not_leak_details(client, monkeypatch):
     assert body["status"] == "failed" and "secret detail" not in json.dumps(body)
 
 
-def test_a_restart_marks_lost_jobs_as_interrupted(database):
+def test_overview_and_notes_are_returned(client):
+    _, body = analyse(client)
+    assert [s["text"] for s in body["summary"]["overview"]] == ["Sentence 1.", "Sentence 2.", "Sentence 3."]
+    source = body["summary"]["overview"][0]["sources"][0]
+    assert source["path"] in ("app/main.py", "app/tools.py") and (source["start"], source["end"]) == (1, 2)
+    notes = {f["path"]: f["note"] for f in body["files"]}
+    assert notes["app/main.py"].startswith("Note for F") and notes["logo.png"] is None
+    assert body["usage"]["calls"] == 2  # one for the notes, one for the summary; embeddings are counted apart
+
+
+def test_without_ai_models_the_files_still_work_and_the_result_is_partial(client, models):
+    models.down = {"kimi", "glm", "nemotron_fast", "flash_lite", "nemotron_embed", "gemini_embed"}
+    analysis_id, body = analyse(client)
+    assert body["status"] == "partial" and body["summary"] is None
+    assert stages(body) == {
+        "download": "done", "parse": "done", "map": "done", "index": "done",
+        "vectors": "failed", "notes": "failed", "summary": "failed",
+    }  # fmt: skip
+    assert client.get(f"/api/analyses/{analysis_id}/files/app/main.py").status_code == 200
+    # gpt_oss still answers, and word search is enough to find the code.
+    answer = client.post(f"/api/analyses/{analysis_id}/chat", json={"question": "What does add do?"})
+    assert answer.json()["answered"] is True
+
+
+def test_a_partial_result_is_tried_again_and_reuses_saved_answers(client, models):
+    models.down = {"kimi", "glm", "nemotron_fast"}
+    models.summary = lambda user: "not json"
+    first, body = analyse(client)
+    assert body["status"] == "partial" and stages(body)["notes"] == "done"
+    models.summary, models.requests = FakeModels(client.app.state.router.settings).summary, []
+    second, body = analyse(client)
+    assert second != first and body["status"] == "complete"
+    asked = [body["messages"][0]["content"] for _, body in models.requests]  # fails if an embedding was sent again
+    assert asked and all("overview of a code repository" in system for system in asked)
+
+
+def test_when_the_call_budget_runs_out_the_result_is_partial(client, monkeypatch):
+    monkeypatch.setattr(client.app.state.jobs.config.budget, "max_calls", 1)
+    _, body = analyse(client)
+    assert (body["status"], stages(body)["notes"], stages(body)["summary"]) == ("partial", "done", "failed")
+    assert "limit of 1 model calls" in body["stages"][-1]["detail"]
+
+
+def test_a_crash_in_an_optional_stage_keeps_the_other_results(client, monkeypatch):
+    def crash(*args):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(graph, "index_meaning", crash)
+    _, body = analyse(client)
+    assert (body["status"], stages(body)["vectors"], stages(body)["summary"]) == ("partial", "failed", "done")
+    assert body["summary"] and "secret detail" not in json.dumps(body)
+
+
+def test_chat_answers_with_real_lines_and_remembers(client):
+    analysis_id, _ = analyse(client)
+    url = f"/api/analyses/{analysis_id}/chat"
+    response = client.post(url, json={"question": "What does add do?"})
+    assert response.status_code == 201
+    assert response.json()["answer"] == "It adds one \u27e61\u27e7."
+    assert response.json()["citations"] == [{"path": "app/tools.py", "start": 1, "end": 2}]
+    assert client.get(url).json() == [response.json()]
+
+
+def test_chat_needs_a_question_and_a_searchable_repo(client, monkeypatch):
+    analysis_id, _ = analyse(client)
+    url = f"/api/analyses/{analysis_id}/chat"
+    assert client.post(url, json={"question": "   "}).status_code == 422
+    assert client.post(url, json={"question": "x" * 1001}).status_code == 422
+    assert client.post("/api/analyses/nope/chat", json={"question": "hi"}).status_code == 404
+    client.app.state.db.create_analysis("early", "a", "b", "c" * 40, "hash", graph.STAGES)
+    assert client.post("/api/analyses/early/chat", json={"question": "hi"}).status_code == 409
+
+
+def test_chat_says_so_when_no_model_answers(client, models):
+    analysis_id, _ = analyse(client)
+    models.down = {"gpt_oss", "flash_lite"}
+    response = client.post(f"/api/analyses/{analysis_id}/chat", json={"question": "What does add do?"})
+    assert response.status_code == 503 and "No chat model" in response.json()["detail"]
+    assert client.get(f"/api/analyses/{analysis_id}/chat").json() == []
+
+
+def test_keys_in_the_repo_never_reach_a_model(client, models, monkeypatch):
+    secret = "AKIA" + "ABCDEFGHIJKLMNOP"
+    leaky = [SourceFile("app/tools.py", 60, f'def add(x):\n    key = "{secret}"\n    return x\n')]
+    leaky.append(SourceFile("README.md", 40, f"# Hi\nUse {secret}\n"))
+    monkeypatch.setattr(graph, "download", lambda url, sha: leaky)
+    analysis_id, _ = analyse(client)
+    client.post(f"/api/analyses/{analysis_id}/chat", json={"question": "What does add do?"})
+    roles = {name for name, _ in models.requests}
+    assert {"flash_lite", "kimi", "nemotron_embed", "gpt_oss"} <= roles  # notes, summary, search and chat all ran
+    assert secret not in models.sent_text() and "[hidden secret]" in models.sent_text()
+
+
+def test_a_restart_marks_lost_jobs_as_interrupted(database, settings):
     db = Database(database)
     db.create_analysis("lost", "a", "b", "c" * 40, "hash", ["download"])
     db.set_status("lost", "running")
     db.start_stage("lost", "download")
-    with TestClient(create_app(database)) as client:
+    with TestClient(create_app(database, settings)) as client:
         body = client.get("/api/analyses/lost").json()
     assert body["status"] == "interrupted" and body["stages"][0]["status"] == "failed"
 

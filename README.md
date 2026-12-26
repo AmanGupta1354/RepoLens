@@ -17,7 +17,7 @@ RepoLens is being built in phases.
 | 0 | Project setup, configuration, provider check | Done |
 | 1 | Safe download, code parsing, dependency graph, file tree | Done |
 | 2 | LLM router with rate limits, fallbacks and caching | Done |
-| 3 | Search, summary and chat | Planned |
+| 3 | Search, summary and chat | Done |
 | 4 | Architecture diagram | Planned |
 | 5 | Scanners, code review and evidence checks | Planned |
 | 6 | Independent verifier | Planned |
@@ -80,7 +80,7 @@ Open http://localhost:5173. Press Ctrl+C to stop.
 
 ## What it does today
 
-Downloading, parsing and ranking use no AI models, so the page works without any keys.
+The first four steps use no AI models. Without any keys you still get the file tree and the ranking.
 
 1. **Download.** Accepts only `https://github.com/owner/repo`. Files are read straight from Git's storage and never
    checked out, so hooks, submodules and symlinks in the repository have no effect. Limits: 100 MB, 3,000 readable
@@ -89,18 +89,44 @@ Downloading, parsing and ranking use no AI models, so the page works without any
    in Python, JavaScript, TypeScript, JSX and TSX, with exact line numbers.
 3. **Connect and rank.** Imports, calls and frontend-to-backend requests become a graph. PageRank orders the files,
    with boosts for entry points, HTTP handlers and security-sensitive code.
+4. **Index.** The code is split into one piece per function or class and becomes searchable by words. The most important
+   pieces also become searchable by meaning, using embeddings.
+5. **Overview.** A fast model describes each file in one sentence. A stronger model then writes the overview, the main
+   parts, the setup steps and a reading order.
+6. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
+   added. The model sees only those excerpts.
+
+Tabs open as soon as their part is ready, so you can read files and chat while the overview is being written. If a step
+fails or the budget runs out, you keep the rest, and the page says what is missing.
 
 The same commit is not analysed twice. Results are stored in `data/` on your computer.
 
-Behind the page, the **model router** is ready for the AI features that come next. Each job, such as reviewing or
-chatting, has a first-choice model and backups, listed in `config.yaml`. The router:
+### Why you can check the answers
+
+- Every statement in the overview and chat links to a file, usually with line numbers. Links to files or lines that do
+  not exist are removed. A statement left without a link is dropped.
+- A chat answer may only cite lines the model was shown. Without a valid citation, the chat says that the code does not
+  show an answer.
+- This proves that the place exists, not that the statement about it is right. Read the lines before relying on it.
+
+### How repository text is handled
+
+- It is marked as untrusted data in every prompt, and the models have no tools, so text in a repository cannot make them
+  run anything.
+- Common key formats are hidden before anything is sent to a model.
+- Model output is shown without HTML, links or images.
+
+### The model router
+
+Each job, such as writing the overview or chatting, has a first-choice model and backups, listed in `config.yaml`. The
+router:
 
 - stays inside each provider's per-minute and daily limits, and remembers daily use after a restart
 - waits when a provider asks it to, and moves to the next model when one fails, times out or runs out of quota
 - pauses a failing model for ten minutes instead of waiting for it again and again
 - checks every structured answer, and asks the model once to correct a bad one
 - never asks the same question twice, because answers are cached
-- stops at 40 model calls per repository
+- stops at 40 model calls or 10 minutes per repository; chat questions and embeddings are counted separately
 
 See it work with your own keys:
 
@@ -108,8 +134,13 @@ See it work with your own keys:
 python scripts/try_router.py
 ```
 
-Known limits: calls on objects of unknown type are matched by name only and marked as uncertain, and routes defined by
-file location (such as in Next.js) are not detected.
+### Known limits
+
+- Calls on objects of unknown type are matched by name only and marked as uncertain.
+- Routes defined by file location, such as in Next.js, are not detected.
+- With Gemini embeddings, only the 300 most important pieces are searchable by meaning, to save daily quota. Word search
+  covers everything.
+- Free models can be slow or unavailable. When the first-choice models do not respond, the overview takes a few minutes.
 
 ## Tests
 
@@ -132,5 +163,5 @@ npm --prefix frontend test
 
 ## Built with
 
-Python, FastAPI, Pydantic, LangGraph, SQLite, Tree-sitter and NetworkX on the backend; React, Vite and Tailwind CSS on
+Python, FastAPI, Pydantic, LangGraph, SQLite, ChromaDB, Tree-sitter and NetworkX on the backend; React, Vite and Tailwind CSS on
 the frontend.

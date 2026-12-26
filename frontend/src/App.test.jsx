@@ -7,13 +7,23 @@ const stage = (name, status, detail = '') => ({ name, status, detail, started_at
 const file = (path, extra = {}) => ({ path, file_id: null, skip_reason: null, reasons: [], ...extra })
 const running = {
   id: 'abc', owner: 'someone', name: 'project', commit_sha: 'a'.repeat(40), status: 'running', error: null,
-  stages: [stage('download', 'running'), stage('parse', 'waiting')], files: [],
+  stages: [stage('download', 'running'), stage('map', 'waiting')], files: [], summary: null, usage: { calls: 0, tokens: 0 },
+}
+const place = (path, start = null, end = null) => ({ path, start, end })
+const summary = {
+  overview: [{ text: 'It adds numbers.', sources: [place('src/main.py', 3, 4)] }],
+  stack: [{ text: 'Python', sources: [place('src/main.py')] }],
+  setup: [],
+  modules: [{ name: 'Tools', text: 'The sums.', sources: [place('src/core/tools.py', 1, 2)] }],
+  reading_order: [{ path: 'src/main.py', reason: 'It starts here.' }],
 }
 const complete = {
   ...running,
   status: 'complete',
-  stages: [stage('download', 'done', '2 files read, 1 skipped'), stage('parse', 'done')],
-  files: [file('src/core/tools.py', { file_id: 'F1' }), file('src/main.py', { file_id: 'F2' }), file('logo.png', { skip_reason: 'binary or image' })],
+  stages: ['download', 'map', 'index', 'vectors', 'notes', 'summary'].map((name) => stage(name, 'done')),
+  summary,
+  usage: { calls: 7, tokens: 52000 },
+  files: [file('src/core/tools.py', { file_id: 'F1', note: 'Adds things.' }), file('src/main.py', { file_id: 'F2' }), file('logo.png', { skip_reason: 'binary or image' })],
 }
 const source = {
   path: 'src/main.py', text: 'import x\n\ndef go():\n    pass\n', skip_reason: null, problem: null, reasons: ['test file'],
@@ -25,9 +35,9 @@ let stream
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/')
-  answers = {}
-  vi.stubGlobal('fetch', vi.fn(async (path) => {
-    const key = Object.keys(answers).find((ending) => path.endsWith(ending))
+  answers = { '/chat': [200, []] }
+  vi.stubGlobal('fetch', vi.fn(async (path, options) => {
+    const key = Object.keys(answers).find((ending) => path.endsWith(ending.replace('POST ', '')) && ending.startsWith('POST ') === (options?.method === 'POST'))
     if (!key) throw new TypeError('network down')
     const [status, body] = answers[key]
     return { ok: status < 400, status, json: async () => body }
@@ -47,12 +57,14 @@ function submit(url) {
   fireEvent.click(screen.getByRole('button', { name: 'Analyse' }))
 }
 
-async function openFinished() {
-  answers['/api/analyses/abc'] = [200, complete]
+async function openTab(name, analysis = complete) {
+  answers['/api/analyses/abc'] = [200, analysis]
   window.history.replaceState(null, '', '/?analysis=abc')
   render(<App />)
-  await screen.findByRole('navigation', { name: 'Files' })
+  fireEvent.click(await screen.findByRole('tab', { name }))
 }
+const openFinished = () => openTab('Files')
+const highlighted = () => within(screen.getByRole('table')).getAllByRole('row').map((row) => row.className.includes('bg-accent'))
 
 test('shows the public-repositories notice before anything is sent', () => {
   render(<App />)
@@ -61,7 +73,7 @@ test('shows the public-repositories notice before anything is sent', () => {
 })
 
 test('shows the reason when a repository is refused', async () => {
-  answers['/api/analyses'] = [400, { detail: 'Repository not found, or it is private.' }]
+  answers['POST /api/analyses'] = [400, { detail: 'Repository not found, or it is private.' }]
   render(<App />)
   submit('https://github.com/a/b')
   expect((await screen.findByRole('alert')).textContent).toBe('Repository not found, or it is private.')
@@ -74,19 +86,26 @@ test('says so when the server is not running', async () => {
 })
 
 test('follows live progress until the files are ready', async () => {
-  answers['/api/analyses'] = [201, { id: 'abc', reused: false }]
+  answers['POST /api/analyses'] = [201, { id: 'abc', reused: false }]
   answers['/api/analyses/abc'] = [200, running]
   render(<App />)
   submit('https://github.com/someone/project')
   expect(await screen.findByText('Download the repository')).toBeTruthy()
   expect(window.location.search).toBe('?analysis=abc')
   await vi.waitFor(() => expect(stream.send).toBeTruthy())
-  expect(screen.queryByRole('navigation', { name: 'Files' })).toBeNull()
+  expect(screen.queryByRole('tab')).toBeNull()
 
   answers['/api/analyses/abc'] = [200, complete]
   stream.send({ ...complete, files: undefined })
-  expect(await screen.findByRole('button', { name: 'main.py' })).toBeTruthy()
+  expect(await screen.findByText('It adds numbers.')).toBeTruthy()
   expect(stream.close).toHaveBeenCalled()
+})
+
+test('says why a queued analysis has not started', async () => {
+  answers['/api/analyses/abc'] = [200, { ...running, status: 'queued' }]
+  window.history.replaceState(null, '', '/?analysis=abc')
+  render(<App />)
+  expect(await screen.findByText(/Waiting for another analysis to finish/)).toBeTruthy()
 })
 
 test('shows why an analysis failed', async () => {
@@ -103,7 +122,7 @@ test('opens a file and highlights the chosen function', async () => {
   fireEvent.change(await screen.findByLabelText('Go to a function or class'), { target: { value: '0' } })
   const rows = within(screen.getByRole('table')).getAllByRole('row')
   expect(rows).toHaveLength(4)
-  expect(rows.map((row) => row.className.includes('bg-accent'))).toEqual([false, false, true, true])
+  expect(highlighted()).toEqual([false, false, true, true])
 })
 
 test('explains skipped files, and folders can be closed', async () => {
@@ -119,11 +138,100 @@ test('lists files by importance in the order the server ranked them', async () =
   await openFinished()
   fireEvent.click(screen.getByRole('button', { name: 'By importance' }))
   const names = within(screen.getByRole('list', { name: 'Files by importance' })).getAllByRole('button').map((button) => button.textContent)
-  expect(names).toEqual(['1. src/core/tools.py', '2. src/main.py'])
+  expect(names).toEqual(['1. src/core/tools.pyAdds things.', '2. src/main.py'])
 })
 
 test('buildTree nests folders and sorts by name', () => {
   const tree = buildTree([file('b/y/2.js'), file('b/1.js'), file('a.js')])
   expect(tree.files.map((f) => f.name)).toEqual(['a.js'])
   expect(tree.folders[0].folders[0].files[0].name).toBe('2.js')
+})
+
+// --- overview ---
+
+test('a source in the overview opens the code at its lines', async () => {
+  await openTab('Overview')
+  answers['/files/src/main.py'] = [200, source]
+  const link = screen.getByRole('button', { name: 'Open src/main.py, lines 3 to 4' })
+  fireEvent.click(link)
+  await screen.findByRole('table')
+  expect(highlighted()).toEqual([false, false, true, true])
+  expect(link.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.queryByRole('table')).toBeNull()
+})
+
+test('files can be read while the overview is still being written', async () => {
+  const stages = [stage('map', 'done'), stage('index', 'done'), stage('summary', 'running')]
+  await openTab('Overview', { ...complete, status: 'running', summary: null, stages })
+  expect(screen.getByText(/Writing the overview/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('tab', { name: 'Files' }))
+  expect(screen.getByRole('button', { name: 'main.py' })).toBeTruthy()
+})
+
+test('a partial result says what is missing and can be run again', async () => {
+  const stages = [stage('map', 'done'), stage('index', 'done'), stage('summary', 'failed', 'No model could answer.')]
+  await openTab('Overview', { ...complete, status: 'partial', summary: null, stages })
+  expect(screen.getByText(/Not finished: write the overview/)).toBeTruthy()
+  expect(screen.getAllByText('No model could answer.').length).toBeGreaterThan(0)
+  answers['POST /api/analyses'] = [201, { id: 'new', reused: false }]
+  answers['/api/analyses/new'] = [200, running]
+  fireEvent.click(screen.getByRole('button', { name: 'Run it again' }))
+  await vi.waitFor(() => expect(window.location.search).toBe('?analysis=new'))
+  const [, options] = fetch.mock.calls.find(([, sent]) => sent?.method === 'POST')
+  expect(JSON.parse(options.body).url).toBe('https://github.com/someone/project')
+})
+
+// --- chat ---
+
+const answered = (answer, extra = {}) => ({ id: 1, question: 'How?', answer, citations: [place('src/main.py', 3, 4)], answered: true, ...extra })
+
+function ask(text) {
+  fireEvent.change(screen.getByLabelText('Question about this repository'), { target: { value: text } })
+  fireEvent.keyDown(screen.getByLabelText('Question about this repository'), { key: 'Enter' })
+}
+
+test('an answer shows its sources, and a source opens the code', async () => {
+  await openTab('Chat')
+  answers['POST /chat'] = [201, answered('It calls `go` ⟦1⟧.')]
+  answers['/files/src/main.py'] = [200, source]
+  ask('How?')
+  expect(await screen.findByText('Reading the code')).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'Source 1: open src/main.py, lines 3 to 4' }))
+  await screen.findByRole('table')
+  expect(highlighted()).toEqual([false, false, true, true])
+  expect(screen.getByRole('list', { name: 'Sources' }).textContent).toBe('1. src/main.py:3-4')
+})
+
+test('a hostile answer cannot add HTML, links or images', async () => {
+  const hostile = 'Hi <img src=x onerror=alert(1)> <script>alert(1)</script> [click](https://evil.example) ![p](https://evil.example/p.png) ⟦1⟧ ⟦9⟧'
+  answers['/chat'] = [200, [answered(hostile)]]
+  await openTab('Chat')
+  await screen.findByRole('button', { name: /^Source 1/ })
+  const chat = screen.getByRole('list', { name: 'Conversation' })
+  expect(chat.querySelectorAll('img, a, script')).toHaveLength(0)
+  expect(within(chat).queryByRole('button', { name: /^Source 9/ })).toBeNull()
+  expect(chat.textContent).toContain('click')
+})
+
+test('when no model answers, the question can be sent again', async () => {
+  await openTab('Chat')
+  answers['POST /chat'] = [503, { detail: 'No chat model can answer right now.' }]
+  ask('How does it work?')
+  expect((await screen.findByRole('alert')).textContent).toBe('No chat model can answer right now.')
+  expect(screen.getByLabelText('Question about this repository').value).toBe('How does it work?')
+})
+
+test('an unanswered question has no sources', async () => {
+  answers['/chat'] = [200, [answered('The code does not show it.', { answered: false, citations: [] })]]
+  await openTab('Chat')
+  expect(await screen.findByText('The code does not show it.')).toBeTruthy()
+  expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull()
+})
+
+test('arrow keys move between tabs', async () => {
+  await openTab('Overview')
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Overview' }), { key: 'ArrowLeft' })
+  expect(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true')
+  expect(document.activeElement.textContent).toBe('Chat')
 })

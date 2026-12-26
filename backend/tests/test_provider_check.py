@@ -67,7 +67,7 @@ def test_each_model_gets_one_request_and_embeddings_send_input_type(settings):
         return httpx.Response(429, json={"error": {"message": "slow down"}})
 
     results = by_name(check_provider(settings, "nvidia", fake_http(handler))[0])
-    assert len(sent) == 4  # kimi, glm, nemotron, embedding: no hidden retries after the 429s
+    assert len(sent) == 5  # kimi, glm, nemotron, nemotron_fast, embedding: no hidden retries after the 429s
     assert [b["input_type"] for b in sent if "input" in b] == ["query"]
     assert results["nemotron_embed"].detail == "3 dimensions"
     assert "HTTP 429" in results["kimi"].detail

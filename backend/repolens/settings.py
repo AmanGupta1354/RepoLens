@@ -44,15 +44,21 @@ class Model(StrictModel):
     id: str
     kind: Literal["chat", "embedding"] = "chat"
     limits: Limits = Field(default_factory=Limits)
+    params: dict[str, Any] = Field(default_factory=dict)  # sent with every request
+    # Embedding models only. Search works better when a model knows a question from a document.
     query_params: dict[str, str] = Field(default_factory=dict)
     document_params: dict[str, str] = Field(default_factory=dict)
-    params: dict[str, Any] = Field(default_factory=dict)  # sent with every chat request
+    query_template: str = "{text}"
+    document_template: str = "{text}"
+    each_text_is_a_request: bool = False  # Gemini counts every text in a batch against its limits
+    max_texts: int | None = None  # embed at most this many per repository, to save daily quota
     thinking_tokens: int = Field(default=0, ge=0)  # extra output room for hidden reasoning
     silence_seconds: int = Field(default=45, gt=0)  # give up after this long without a word
 
 
 class Budget(StrictModel):
     max_calls: int = Field(gt=0)
+    max_seconds: int = Field(default=600, gt=0)
     max_calls_per_model: dict[str, int] = Field(default_factory=dict)
 
 
