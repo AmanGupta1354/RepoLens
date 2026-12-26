@@ -1,0 +1,8 @@
+# Pinned so every machine gets the same versions. Later phases add their own packages.
+fastapi==0.168.5
+uvicorn==0.58.0
+pydantic==2.14.4
+python-dotenv==1.2.5
+PyYAML==6.0.5
+openai==3.76.1
+httpx==0.29.0

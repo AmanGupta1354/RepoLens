@@ -1,0 +1,18 @@
+@import 'tailwindcss';
+
+/* Design tokens. The accent is only for evidence: cited lines and the active citation. */
+@theme {
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --color-primary: #0f4c4a;
+  --color-secondary: #5b7c7a;
+  --color-accent: #f2c230;
+  --color-paper: #f6f8f8;
+  --color-ink: #14201f;
+  --color-line: #d5dedd;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
