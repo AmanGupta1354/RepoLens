@@ -30,6 +30,11 @@ button {
   outline-offset: 2px;
 }
 
+/* A scrolling page. Its size as a container decides if the index fits beside the text, and how tall it may be. */
+.page {
+  container-type: size;
+}
+
 /* Text written by the chat model. */
 .answer > * + * {
   margin-top: 0.75rem;

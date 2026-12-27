@@ -21,7 +21,7 @@ from repolens.settings import ROOT
 
 router = APIRouter(prefix="/api/analyses")
 
-PIPELINE_VERSION = "6"  # raise this when the analysis changes, so old results are not reused
+PIPELINE_VERSION = "8"  # raise this when the analysis changes, so old results are not reused
 POLL_SECONDS = 0.3
 KEEP_ALIVE_SECONDS = 15
 
@@ -84,6 +84,7 @@ def get_analysis(analysis_id: str, request: Request) -> dict:
         "files": db.files(analysis_id),
         "summary": artifact("summary"),
         "architecture": artifact("architecture"),
+        "explanation": artifact("explanation"),
         "review": artifact("review"),
         "usage": db.model_usage(analysis_id),
     }

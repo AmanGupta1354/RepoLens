@@ -4,10 +4,11 @@ import json
 import re
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from fakes import FakeModels, verdict_on
+from fakes import FakeModels, explain_first_line, verdict_on
 from repolens.db import Database
 from repolens.ingest import git_fetch
 from repolens.ingest.git_fetch import IngestError, SourceFile
@@ -155,7 +156,31 @@ def test_overview_and_notes_are_returned(client):
     assert source["path"] in ("app/main.py", "app/tools.py") and (source["start"], source["end"]) == (1, 2)
     notes = {f["path"]: f["note"] for f in body["files"]}
     assert notes["app/main.py"].startswith("Note for F") and notes["logo.png"] is None
-    assert body["usage"]["calls"] == 5  # notes, summary, diagram and two for the review; embeddings are counted apart
+    # Notes, summary, diagram, explanation and two for the review. Embeddings are counted apart.
+    assert body["usage"]["calls"] == 6
+
+
+def test_the_explanation_is_returned_with_its_sources(client):
+    analysis_id, body = analyse(client)
+    [topic] = body["explanation"]["topics"]
+    assert topic["name"] == "Core" and sorted(topic["files"]) == ["app/main.py", "app/tools.py"]
+    [source] = topic["sections"][0]["paragraphs"][0]["sources"]
+    assert (source["start"], source["end"]) == (1, 1) and source["path"] in topic["files"]
+    assert body["explanation"]["missing"] == [] and detail(body, "explanation") == "1 paragraph about 1 part"
+
+
+def test_without_a_diagram_the_folders_are_explained(client, models):
+    models.architecture = lambda user: httpx.Response(400, json={"error": {"message": "DEGRADED"}})
+    _, body = analyse(client)
+    assert body["architecture"] is None and [t["name"] for t in body["explanation"]["topics"]] == ["app"]
+
+
+def test_an_explanation_that_is_all_invented_is_not_shown(client, models):
+    models.explanation = lambda user: json.dumps(explain_first_line(user, "`made_up_name` does it."))
+    _, body = analyse(client)
+    assert (body["status"], stages(body)["explanation"], stages(body)["review"]) == ("partial", "failed", "done")
+    assert body["explanation"] is None
+    assert "Dropped 1 that did not match the code. Some parts have no text" in detail(body, "explanation")
 
 
 def test_the_diagram_is_returned_with_its_evidence(client):
@@ -192,8 +217,8 @@ def test_without_ai_models_the_files_still_work_and_the_result_is_partial(client
     assert body["status"] == "partial" and body["summary"] is None
     assert stages(body) == {
         "download": "done", "secrets": "done", "parse": "done", "map": "done", "index": "done", "scan": "done",
-        "vectors": "failed", "notes": "failed", "summary": "failed", "architecture": "failed", "review": "failed",
-        "verify": "done",  # there was nothing to check
+        "vectors": "failed", "notes": "failed", "summary": "failed", "architecture": "failed",
+        "explanation": "failed", "review": "failed", "verify": "done",  # there was nothing to check
     }  # fmt: skip
     assert client.get(f"/api/analyses/{analysis_id}/files/app/main.py").status_code == 200
     # gpt_oss still answers, and word search is enough to find the code.

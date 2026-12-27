@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { FINISHED, followAnalysis, getAnalysis } from '../api.js'
 import Architecture from './Architecture.jsx'
-import Chat from './Chat.jsx'
 import CodePane from './CodePane.jsx'
+import Explanation from './Explanation.jsx'
 import FileList from './FileList.jsx'
 import Overview from './Overview.jsx'
 import Progress, { LABELS } from './Progress.jsx'
+import QuestionBar from './QuestionBar.jsx'
 import Review from './Review.jsx'
 import Tabs from './Tabs.jsx'
 
@@ -13,8 +14,8 @@ const TABS = [
   ['overview', 'Overview'],
   ['files', 'Files'],
   ['architecture', 'Architecture'],
+  ['explanation', 'Explanation'],
   ['review', 'Review'],
-  ['chat', 'Chat'],
 ]
 const isOver = (stage) => stage.status !== 'waiting' && stage.status !== 'running'
 
@@ -71,16 +72,22 @@ export default function Results({ analysisId, onRestart, onRetry }) {
   const stopped = status === 'failed' || status === 'interrupted'
   const running = !FINISHED.includes(status)
   const filesReady = !stopped && stage('map')?.status === 'done'
-  const chatReady = stage('index')?.status === 'done'
   const incomplete = stages.filter((item) => item.status === 'failed' || item.status === 'partial')
   const current = stages.filter((item) => item.status === 'running').map((item) => LABELS[item.name] ?? item.name)
 
-  const panel = (key) => ({ id: `panel-${key}`, role: 'tabpanel', 'aria-labelledby': `tab-${key}`, hidden: tab !== key })
+  const panel = (key) => ({
+    id: `panel-${key}`, role: 'tabpanel', 'aria-labelledby': `tab-${key}`, hidden: tab !== key,
+    className: tab === key ? 'flex min-h-0 flex-1 flex-col' : '',
+  })
+  const shared = { running, open, onOpen: setOpen }
   const columns = tab === 'files' ? 'lg:grid-cols-[minmax(260px,340px)_minmax(0,1fr)]' : open ? 'lg:grid-cols-2' : ''
   return (
     <>
       <div className="px-6 pt-5 pb-2">
-        <h1 className="text-xl font-semibold break-all">{`${analysis.owner}/${analysis.name}`}</h1>
+        <h1 className="text-xl font-semibold break-words">
+          {analysis.owner}/<wbr />
+          {analysis.name}
+        </h1>
         <p className="mt-1 text-sm text-secondary-dark">
           Commit <span className="font-mono">{analysis.commit_sha.slice(0, 7)}</span>
           {usage?.calls > 0 && `, ${usage.calls} model calls, ${usage.tokens.toLocaleString('en')} tokens`}
@@ -128,43 +135,42 @@ export default function Results({ analysisId, onRestart, onRetry }) {
       {filesReady && (
         <>
           <Tabs tabs={TABS} selected={tab} onSelect={setTab} />
-          <div className={`grid min-h-96 flex-1 grid-rows-[minmax(0,1fr)] lg:min-h-80 ${columns}`}>
+          <div className={`grid min-h-72 flex-1 grid-rows-[minmax(0,1fr)_auto] ${columns}`}>
             <div className={`flex min-h-0 min-w-0 flex-col ${tab === 'files' || open ? 'border-line lg:border-r' : ''}`}>
-              <div {...panel('overview')} className="min-h-0 flex-1 overflow-y-auto">
-                <Overview summary={analysis.summary} stage={stage('summary')} running={running} open={open} onOpen={setOpen} />
+              <div {...panel('overview')}>
+                <Overview summary={analysis.summary} stage={stage('summary')} {...shared} />
               </div>
-              {/* Kept in the page while hidden, so an answer still arrives and open folders stay open. */}
-              <div {...panel('files')} className={tab === 'files' ? 'flex min-h-0 flex-1 flex-col' : ''}>
+              {/* Kept in the page while hidden, so open folders stay open. */}
+              <div {...panel('files')}>
                 <FileList files={analysis.files} selected={open?.path} onSelect={(path) => setOpen({ path, start: null, end: null })} />
               </div>
-              <div {...panel('architecture')} className="min-h-0 flex-1 overflow-y-auto">
+              <div {...panel('architecture')}>
                 {tab === 'architecture' && ( // drawn on the first visit, because Mermaid is a large download
-                  <Architecture diagram={analysis.architecture} stage={stage('architecture')} running={running} open={open} onOpen={setOpen} />
+                  <div className="min-h-0 flex-1 overflow-y-auto">
+                    <Architecture diagram={analysis.architecture} stage={stage('architecture')} {...shared} />
+                  </div>
                 )}
               </div>
-              <div {...panel('review')} className="min-h-0 flex-1 overflow-y-auto">
-                <Review
-                  review={analysis.review}
-                  stage={stage('review')}
-                  checkStage={stage('verify')}
-                  running={running}
-                  open={open}
-                  onOpen={setOpen}
-                />
+              <div {...panel('explanation')}>
+                <Explanation explanation={analysis.explanation} files={analysis.files} stage={stage('explanation')} {...shared} />
               </div>
-              <div {...panel('chat')} className={tab === 'chat' ? 'flex min-h-0 flex-1 flex-col' : ''}>
-                {chatReady ? (
-                  <Chat analysisId={analysisId} open={open} onOpen={setOpen} />
-                ) : (
-                  <p className="p-6 text-secondary-dark">Chat opens when the code is searchable.</p>
-                )}
+              <div {...panel('review')}>
+                <Review review={analysis.review} stage={stage('review')} checkStage={stage('verify')} {...shared} />
               </div>
             </div>
-            {open ? (
-              <CodePane analysisId={analysisId} target={open} onClose={() => setOpen(null)} />
-            ) : (
-              tab === 'files' && <p className="hidden p-6 text-secondary-dark lg:block">Choose a file to read it here.</p>
+            {/* The code uses the full height beside a page. The file list is too narrow for the questions below it. */}
+            {(open || tab === 'files') && (
+              <div className={`min-h-0 min-w-0 ${open ? 'contents lg:grid' : 'hidden lg:block'} lg:col-start-2 lg:row-start-1 ${tab === 'files' ? '' : 'lg:row-span-2'}`}>
+                {open ? (
+                  <CodePane analysisId={analysisId} target={open} onClose={() => setOpen(null)} />
+                ) : (
+                  <p className="p-6 text-secondary-dark">Choose a file to read it here.</p>
+                )}
+              </div>
             )}
+            <div className={`row-start-2 min-w-0 ${tab === 'files' ? 'lg:col-span-2' : open ? 'lg:border-r lg:border-line' : ''}`}>
+              <QuestionBar analysisId={analysisId} ready={stage('index')?.status === 'done'} open={open} onOpen={setOpen} />
+            </div>
           </div>
         </>
       )}

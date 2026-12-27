@@ -11,6 +11,7 @@ export const LABELS = {
   summary: 'Write the overview',
   architecture: 'Draw the architecture',
   scan: 'Run the code scanners',
+  explanation: 'Explain each part in detail',
   review: 'Review the main files',
   verify: 'Try to disprove each finding',
 }

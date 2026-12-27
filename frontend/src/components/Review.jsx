@@ -1,3 +1,4 @@
+import Page, { Section } from './Page.jsx'
 import { SourceLink, sameSource } from './Source.jsx'
 
 const SEVERITY = {
@@ -70,12 +71,14 @@ function SecondCheck({ finding, open, onOpen }) {
   )
 }
 
+const findingId = (finding) => `finding-${finding.id}`
+
 function Finding({ finding, open, onOpen }) {
   const place = { path: finding.path, start: finding.start, end: finding.end }
   const [severity, colour] = SEVERITY[finding.severity]
   const [first, ...others] = finding.sources
   return (
-    <li className="grid gap-x-6 gap-y-1 border-t border-line py-5 first:border-t-0 @2xl:grid-cols-[6rem_minmax(0,1fr)]">
+    <li id={findingId(finding)} tabIndex={-1} className="grid scroll-mt-14 gap-x-6 gap-y-1 border-t border-line py-5 first:border-t-0 focus:outline-none @2xl:grid-cols-[6rem_minmax(0,1fr)]">
       <p className="flex gap-x-3 text-sm @2xl:flex-col">
         <span className={`font-semibold ${colour}`}>{severity}</span>
         <span className="text-secondary-dark">{KIND[finding.kind]}</span>
@@ -106,18 +109,17 @@ function Finding({ finding, open, onOpen }) {
   )
 }
 
-function Findings({ title, note, findings, open, onOpen }) {
+function Findings({ id, title, note, findings, open, onOpen }) {
   if (findings.length === 0) return null
   return (
-    <section className="mt-8 border-t border-line pt-5">
-      <h2 className="text-lg font-semibold">{`${title} (${findings.length})`}</h2>
+    <Section id={id} title={`${title} (${findings.length})`}>
       <p className="max-w-prose text-sm text-secondary-dark">{note}</p>
       <ul>
         {findings.map((finding) => (
           <Finding key={finding.id} finding={finding} open={open} onOpen={onOpen} />
         ))}
       </ul>
-    </section>
+    </Section>
   )
 }
 
@@ -125,8 +127,7 @@ function Findings({ title, note, findings, open, onOpen }) {
 function Rejected({ findings, ...shared }) {
   if (findings.length === 0) return null
   return (
-    <section className="mt-8 border-t border-line pt-5">
-      <h2 className="text-lg font-semibold">{`Rejected (${findings.length})`}</h2>
+    <Section id="review-rejected" title={`Rejected (${findings.length})`}>
       <p className="max-w-prose text-sm text-secondary-dark">The first model or a scanner reported these, and a second model says that they are wrong.</p>
       <details>
         <summary className="flex min-h-11 w-fit cursor-pointer items-center font-semibold text-primary hover:underline">Show them with the reasons</summary>
@@ -136,7 +137,7 @@ function Rejected({ findings, ...shared }) {
           ))}
         </ul>
       </details>
-    </section>
+    </Section>
   )
 }
 
@@ -209,8 +210,24 @@ export default function Review({ review, stage, checkStage, running, open, onOpe
   const rejected = labelled('REJECTED')
   const read = review.reviewed.length + review.partly_reviewed.length
   const shared = { open, onOpen }
+  const groups = [
+    ['review-likely', 'Likely problems', likely, 'A second model tried to disprove these and could not. Both can still be wrong. The most serious ones come first.'],
+    ['review-unverified', 'Not verified', unverified, 'Reported once, and not confirmed by a second model.'],
+    ['review-notes', 'Design notes', notes, 'These work today, but may cause trouble later.'],
+  ]
+  const sections = [
+    ...groups
+      .filter(([, , findings]) => findings.length > 0)
+      .map(([id, title, findings]) => ({
+        id,
+        title: `${title} (${findings.length})`,
+        parts: findings.map((finding) => ({ id: findingId(finding), title: finding.title })),
+      })),
+    rejected.length > 0 && { id: 'review-rejected', title: `Rejected (${rejected.length})` },
+    { id: 'review-checked', title: 'What was checked' },
+  ].filter(Boolean)
   return (
-    <div className="@container px-6 pt-5 pb-12">
+    <Page sections={sections}>
       <p className="max-w-prose text-sm text-secondary-dark">
         These findings come from reading the code, not from running it. Each one quotes the exact lines it is about, but models make
         mistakes, so read the code before you change anything.
@@ -230,18 +247,12 @@ export default function Review({ review, stage, checkStage, running, open, onOpe
         </p>
       )}
 
-      <Findings
-        title="Likely problems"
-        note="A second model tried to disprove these and could not. Both can still be wrong. The most serious ones come first."
-        findings={likely}
-        {...shared}
-      />
-      <Findings title="Not verified" note="Reported once, and not confirmed by a second model." findings={unverified} {...shared} />
-      <Findings title="Design notes" note="These work today, but may cause trouble later." findings={notes} {...shared} />
+      {groups.map(([id, title, findings, note]) => (
+        <Findings key={id} id={id} title={title} note={note} findings={findings} {...shared} />
+      ))}
       <Rejected findings={rejected} {...shared} />
 
-      <section className="mt-8 border-t border-line pt-5">
-        <h2 className="text-lg font-semibold">What was checked</h2>
+      <Section id="review-checked" title="What was checked">
         <ul className="mt-2 mb-3">
           {review.scanners.map((scanner) => (
             <li key={scanner.name} className="flex flex-wrap gap-x-3 py-1">
@@ -256,7 +267,7 @@ export default function Review({ review, stage, checkStage, running, open, onOpe
         <FileNames title="Only the beginning was read" paths={review.partly_reviewed} onOpen={onOpen} />
         <FileNames title="Not read by the model" paths={review.not_reviewed} onOpen={onOpen} />
         <p className="max-w-prose text-sm text-secondary-dark">Tests are not reviewed. RepoLens reads the most important files first.</p>
-      </section>
-    </div>
+      </Section>
+    </Page>
   )
 }

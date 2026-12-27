@@ -1,13 +1,14 @@
 """The analysis pipeline as a LangGraph graph. Each node calls plain functions from other modules.
 
-download -> secrets -> parse -> map -> index -+-> vectors ---------------------------------------+-> end
-                                              +-> notes -+-> summary ------+-> review -> verify -+
-                                                         +-> architecture -+
+download -> secrets -> parse -> map -> index -+-> vectors --------------------------------------------+-> end
+                                              +-> notes -+-> summary ------+-> explanation -+-> verify -+
+                                                         +-> architecture -+-> review ------+
                                                          +-> scan ---------+
 
 LangGraph waits for all parallel nodes before it takes the next step, so everything but the
 vectors forms a small graph of its own. Otherwise the summary would wait for the slow vectors.
-The review comes last: by then the router knows which models are down, and wastes no calls on them.
+The explanation and the review come late: by then the router knows which models are down, and wastes
+no calls on them. The check comes last and gets all calls that are left.
 """
 
 import json
@@ -21,6 +22,8 @@ from langgraph.graph import END, START, StateGraph
 
 from repolens.architecture.architect import DiagramRejected, draw_architecture, list_links
 from repolens.db import Database
+from repolens.explanation.explain import explain
+from repolens.explanation.topics import choose_code, topics_from_diagram, topics_from_folders
 from repolens.ingest.git_fetch import SourceFile, download
 from repolens.llm.budget import Budget, BudgetExhausted
 from repolens.llm.router import AllModelsFailed, LlmRouter
@@ -44,11 +47,11 @@ from repolens.summary.summary import SummaryRejected, write_summary
 log = logging.getLogger("repolens")
 
 STAGES = [
-    "download", "secrets", "parse", "map", "index", "vectors", "notes", "summary", "architecture", "scan", "review",
-    "verify",
+    "download", "secrets", "parse", "map", "index", "vectors", "notes", "summary", "architecture", "scan", "explanation",
+    "review", "verify",
 ]  # fmt: skip
 # If one of these fails, the rest is still useful. Hiding secrets is not optional: nothing may continue without it.
-OPTIONAL = {"vectors", "notes", "summary", "architecture", "scan", "review", "verify"}
+OPTIONAL = {"vectors", "notes", "summary", "architecture", "scan", "explanation", "review", "verify"}
 MAP_TOKENS = 8000
 
 
@@ -66,6 +69,7 @@ class State(TypedDict, total=False):
     ranked: list[RankedFile]
     chunks: list[tuple[int, Chunk]]
     notes: dict[str, str]
+    diagram: dict
     secrets: list[Finding]
     scanned: list[Finding]
     scanners: list[ScannerReport]
@@ -185,6 +189,28 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
             detail += f". Dropped {not_in_code} that are not in the code"
         if without_box:
             detail += f". Left out {without_box} to files that are not on the diagram"
+        return Outcome(detail, {"diagram": diagram})
+
+    def run_explanation(state: State) -> Outcome:
+        ranked = [file.path for file in state["ranked"]]
+        if "diagram" in state:
+            topics = topics_from_diagram(state["diagram"]["nodes"], state["texts"])
+        else:
+            topics = topics_from_folders(ranked)
+        code = choose_code(topics, ranked, state["edges"], state["texts"])
+        result = explain(router, state["budget"], topics, code, assign_file_ids(state["ranked"]), state["edges"])
+        if not result.topics and not result.missing:
+            return Outcome("No code files were found, so there is nothing to explain")
+        if result.topics:
+            content = json.dumps({"topics": result.topics, "missing": result.missing})
+            db.save_artifact(state["analysis_id"], "explanation", content)
+        paragraphs = sum(len(section["paragraphs"]) for topic in result.topics for section in topic["sections"])
+        detail = f"{count(paragraphs, 'paragraph')} about {count(len(result.topics), 'part')}"
+        if result.dropped:
+            detail += f". Dropped {result.dropped} that did not match the code"
+        if result.missing:
+            detail += f". {result.problem or 'Some parts have no text that matches the code.'}"
+            return Outcome(detail, status="partial" if result.topics else "failed")
         return Outcome(detail)
 
     def save_review(state: State, findings: list[Finding], scanners: list[ScannerReport], review: Review) -> None:
@@ -235,20 +261,23 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
             return Outcome(f"{detail}. {result.problem}", status="partial" if checked else "failed")
         return Outcome(detail)
 
-    explain = StateGraph(State)
-    explain.add_node("notes", stage("notes", run_notes))
-    explain.add_node("summary", stage("summary", run_summary))
-    explain.add_edge(START, "notes")
-    explain.add_edge("notes", "summary")
-    explain.add_node("architecture", stage("architecture", run_architecture))
-    explain.add_edge("notes", "architecture")
-    explain.add_node("scan", stage("scan", run_scan))
-    explain.add_node("review", stage("review", run_review))
-    explain.add_edge("notes", "scan")  # not beside the notes: the summary would then wait for a slow scan
-    explain.add_edge(["summary", "architecture", "scan"], "review")
-    explain.add_node("verify", stage("verify", run_verify))
-    explain.add_edge("review", "verify")
-    explain.add_edge("verify", END)
+    # The part that needs the language models.
+    writing = StateGraph(State)
+    writing.add_node("notes", stage("notes", run_notes))
+    writing.add_node("summary", stage("summary", run_summary))
+    writing.add_edge(START, "notes")
+    writing.add_edge("notes", "summary")
+    writing.add_node("architecture", stage("architecture", run_architecture))
+    writing.add_edge("notes", "architecture")
+    writing.add_node("scan", stage("scan", run_scan))
+    writing.add_node("review", stage("review", run_review))
+    writing.add_edge("notes", "scan")  # not beside the notes: the summary would then wait for a slow scan
+    writing.add_edge(["summary", "architecture", "scan"], "review")
+    writing.add_node("verify", stage("verify", run_verify))
+    writing.add_node("explanation", stage("explanation", run_explanation))
+    writing.add_edge(["summary", "architecture", "scan"], "explanation")
+    writing.add_edge(["review", "explanation"], "verify")
+    writing.add_edge("verify", END)
 
     graph = StateGraph(State)
     graph.add_node("download", stage("download", run_download))
@@ -257,14 +286,14 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
     graph.add_node("map", stage("map", run_map))
     graph.add_node("index", stage("index", run_index))
     graph.add_node("vectors", stage("vectors", run_vectors))
-    graph.add_node("explain", explain.compile())
+    graph.add_node("writing", writing.compile())
     graph.add_edge(START, "download")
     graph.add_edge("download", "secrets")
     graph.add_edge("secrets", "parse")
     graph.add_edge("parse", "map")
     graph.add_edge("map", "index")
     graph.add_edge("index", "vectors")
-    graph.add_edge("index", "explain")
+    graph.add_edge("index", "writing")
     graph.add_edge("vectors", END)
-    graph.add_edge("explain", END)
+    graph.add_edge("writing", END)
     return graph.compile()

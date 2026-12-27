@@ -26,8 +26,15 @@ def verdict_on(user, verdict="holds", **changes):
     return answer | changes
 
 
+def explain_first_line(user, text="It starts here."):
+    """An explanation that cites the first line of the first file."""
+    file_id = re.search(r"^=== (F\d+) ", user, re.M)[1]
+    paragraph = {"text": text, "sources": [{"file": file_id, "start": 1, "end": 1}]}
+    return {"title": "First steps", "sections": [{"heading": "How it works", "paragraphs": [paragraph]}]}
+
+
 class FakeModels:
-    """Set .notes, .summary, .architecture, .review, .verify or .chat to change an answer. An httpx.Response is sent as it is."""
+    """Set .notes, .summary, .architecture, .explanation, .review, .verify or .chat to change an answer. An httpx.Response is sent as it is."""
 
     def __init__(self, settings):
         self.ids, self.names = {}, {}
@@ -56,6 +63,7 @@ class FakeModels:
                 ],
             }
         )
+        self.explanation = lambda user: json.dumps(explain_first_line(user))
         self.review = lambda user: '{"findings": []}'
         self.verify = lambda user: json.dumps(verdict_on(user))
         self.chat = lambda user: "It adds one [app/tools.py:1-2]."
@@ -78,7 +86,8 @@ class FakeModels:
         system, user = body["messages"][0]["content"], body["messages"][1]["content"]
         kinds = {
             "what each one is for": "notes", "overview of a code": "summary",
-            "architecture diagram": "architecture", "find real defects": "review",
+            "architecture diagram": "architecture", "explain one part": "explanation",
+            "find real defects": "review",
             "try to disprove": "verify",
         }  # fmt: skip
         kind = next((kind for words, kind in kinds.items() if words in system), "chat")

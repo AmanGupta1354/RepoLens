@@ -1,27 +1,6 @@
-import { SourceLink, sameSource } from './Source.jsx'
-
-// Each statement stands beside the code that supports it, like notes in the margin of a listing.
-function Statement({ as: Tag = 'div', sources, open, onOpen, children }) {
-  return (
-    <Tag className="grid gap-x-8 gap-y-1 py-2 @2xl:grid-cols-[minmax(0,65ch)_minmax(12rem,18rem)]">
-      <div className="max-w-prose">{children}</div>
-      <div className="flex flex-wrap items-start gap-x-2 @2xl:flex-col">
-        {sources.map((source, index) => (
-          <SourceLink key={index} source={source} active={sameSource(source, open)} onOpen={onOpen} />
-        ))}
-      </div>
-    </Tag>
-  )
-}
-
-function Section({ title, children }) {
-  return (
-    <section className="mt-8 border-t border-line pt-5">
-      <h2 className="mb-1 text-lg font-semibold">{title}</h2>
-      {children}
-    </section>
-  )
-}
+import Page, { Section, TARGET } from './Page.jsx'
+import { SourceLink } from './Source.jsx'
+import Statement from './Statement.jsx'
 
 export default function Overview({ summary, stage, running, open, onOpen }) {
   if (!summary) {
@@ -38,12 +17,24 @@ export default function Overview({ summary, stage, running, open, onOpen }) {
   }
 
   const shared = { open, onOpen }
+  const moduleId = (index) => `overview-part-${index + 1}`
+  const sections = [
+    { id: 'overview-about', title: 'What it does' },
+    summary.reading_order.length > 0 && { id: 'overview-start', title: 'Where to start reading' },
+    summary.modules.length > 0 && {
+      id: 'overview-parts',
+      title: 'Main parts',
+      parts: summary.modules.map((item, index) => ({ id: moduleId(index), title: item.name })),
+    },
+    summary.stack.length > 0 && { id: 'overview-stack', title: 'Built with' },
+    { id: 'overview-setup', title: 'Set it up' },
+  ].filter(Boolean)
   return (
-    <div className="@container px-6 pt-5 pb-12">
+    <Page sections={sections}>
       <p className="text-sm text-secondary-dark">
         Written by an AI model. Every statement links to a real place in the code, but it can still be wrong.
       </p>
-      <section className="mt-3 text-[17px] leading-7">
+      <section id="overview-about" tabIndex={-1} className={`mt-3 text-[17px] leading-7 ${TARGET}`}>
         <h2 className="sr-only">What it does</h2>
         {summary.overview.map((item, index) => (
           <Statement key={index} sources={item.sources} {...shared}>
@@ -53,7 +44,7 @@ export default function Overview({ summary, stage, running, open, onOpen }) {
       </section>
 
       {summary.reading_order.length > 0 && (
-        <Section title="Where to start reading">
+        <Section id="overview-start" title="Where to start reading">
           <ol className="list-decimal pl-5 marker:text-secondary-dark">
             {summary.reading_order.map(({ path, reason }) => (
               <li key={path} className="py-1.5">
@@ -66,9 +57,9 @@ export default function Overview({ summary, stage, running, open, onOpen }) {
       )}
 
       {summary.modules.length > 0 && (
-        <Section title="Main parts">
+        <Section id="overview-parts" title="Main parts">
           {summary.modules.map((item, index) => (
-            <Statement key={index} sources={item.sources} {...shared}>
+            <Statement key={index} id={moduleId(index)} sources={item.sources} {...shared}>
               <h3 className="font-semibold">{item.name}</h3>
               <p>{item.text}</p>
             </Statement>
@@ -77,7 +68,7 @@ export default function Overview({ summary, stage, running, open, onOpen }) {
       )}
 
       {summary.stack.length > 0 && (
-        <Section title="Built with">
+        <Section id="overview-stack" title="Built with">
           {summary.stack.map((item, index) => (
             <Statement key={index} sources={item.sources} {...shared}>
               {item.text}
@@ -86,7 +77,7 @@ export default function Overview({ summary, stage, running, open, onOpen }) {
         </Section>
       )}
 
-      <Section title="Set it up">
+      <Section id="overview-setup" title="Set it up">
         {summary.setup.length > 0 ? (
           <ol className="list-decimal pl-5 marker:text-secondary-dark">
             {summary.setup.map((item, index) => (
@@ -101,6 +92,6 @@ export default function Overview({ summary, stage, running, open, onOpen }) {
           <p className="py-2 text-secondary-dark">The repository does not say how to install or run it.</p>
         )}
       </Section>
-    </div>
+    </Page>
   )
 }

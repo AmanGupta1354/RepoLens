@@ -1,7 +1,7 @@
 # RepoLens
 
 Paste a public GitHub URL and understand the codebase: a cited summary, a file tree, an architecture diagram,
-a code review with evidence, and a chatbot that answers with file and line references.
+a detailed explanation, a code review with evidence, and a chatbot that answers with file and line references.
 
 RepoLens runs on free LLM tiers and only ever **reads** code. It never runs a repository's code or installs its
 dependencies.
@@ -21,7 +21,7 @@ RepoLens is being built in phases.
 | 4 | Architecture diagram | Done |
 | 5 | Scanners, code review and evidence checks | Done |
 | 6 | A second model that tries to disprove each finding | Done |
-| 7 | Detailed explanation, page index and a question bar on every page | Planned |
+| 7 | Detailed explanation, page index and a question bar on every page | Done |
 | 8 | Interface polish and Markdown export | Planned |
 | 9 | Evaluation | Planned |
 
@@ -104,7 +104,7 @@ Open http://localhost:5173. Press Ctrl+C to stop.
 
 ## What it does today
 
-Steps 1 to 5 and the scanners in step 8 use no AI models. Without any keys you still get the file tree, the ranking and the scanner
+Steps 1 to 5 and the scanners in step 9 use no AI models. Without any keys you still get the file tree, the ranking and the scanner
 reports.
 
 1. **Download.** Accepts only `https://github.com/owner/repo`. Files are read straight from Git's storage and never
@@ -123,14 +123,19 @@ reports.
 7. **Architecture.** A model picks the files that matter most and suggests how they connect. RepoLens keeps an arrow only
    if it found that import, call or HTTP request in the code, and then writes the [Mermaid](https://mermaid.js.org)
    diagram itself. Select a box or an arrow to open the code behind it.
-8. **Review.** Ruff, Bandit and Semgrep scan copies of the files. Then a model reads the most important files in groups of
+8. **Explanation.** The groups of the diagram become up to five topics. For each one, a model gets the real code of its files
+   and describes how it works, step by step.
+9. **Review.** Ruff, Bandit and Semgrep scan copies of the files. Then a model reads the most important files in groups of
    linked files, looking for wrong behaviour and for security problems.
-9. **Second check.** Another model gets each finding and the code around it, including the functions that call it, and tries
+10. **Second check.** Another model gets each finding and the code around it, including the functions that call it, and tries
    to disprove it. It never sees the first model's explanation, because that would lead it to agree.
-10. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
+11. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
    added. The model sees only those excerpts.
 
-Tabs open as soon as their part is ready, so you can read files and chat while the overview and the diagram are being
+The question box stays at the bottom of every tab, and the answers open above it. Long pages have an index: select a section
+to jump to it.
+
+Tabs open as soon as their part is ready, so you can read files and ask questions while the overview and the diagram are being
 made. If a step fails or the budget runs out, you keep the rest, and the page says what is missing.
 
 The same commit is not analysed twice. Results are stored in `data/` on your computer.
@@ -139,6 +144,8 @@ The same commit is not analysed twice. Results are stored in `data/` on your com
 
 - Every statement in the overview and chat links to a file, usually with line numbers. Links to files or lines that do
   not exist are removed. A statement left without a link is dropped.
+- Every paragraph of the explanation must cite lines that the model was shown, and may only use code names that appear there.
+  Other paragraphs are dropped.
 - A chat answer may only cite lines the model was shown. Without a valid citation, the chat says that the code does not
   show an answer.
 - Every arrow in the diagram has at least one line of code behind it, listed under the diagram. A solid arrow is stated by
@@ -191,6 +198,9 @@ python scripts/try_router.py
 - Calls on objects of unknown type are matched by name only and marked as uncertain.
 - The diagram shows the main parts, not everything. Its names and the words on its arrows are written by a model and are not
   checked, only the arrows are.
+- The explanation covers the files on the diagram. Large files are cut to fit, and each topic says how many of its files are
+  described. In a small check, 21 random paragraphs were compared with their code: all were right, but two had a sentence that went
+  beyond the cited lines.
 - Gitleaks also guesses from names such as `token`, so it sometimes hides harmless code. That part of the line then reads
   `[hidden secret]` in the review and the chat.
 - The review covers up to seven groups of files, about 80,000 tokens, most important first. The page lists the files that were
@@ -203,7 +213,7 @@ python scripts/try_router.py
 - With Gemini embeddings, only the 300 most important pieces are searchable by meaning, to save daily quota. Word search
   covers everything.
 - Free models can be slow or unavailable. When the first-choice models do not respond, the
-  overview, the diagram, the review and the second check take a few minutes.
+  overview, the diagram, the explanation, the review and the second check take a few minutes.
 
 ## Tests
 

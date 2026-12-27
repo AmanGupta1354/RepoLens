@@ -14,7 +14,7 @@ export default function Tabs({ tabs, selected, onSelect }) {
   }
 
   return (
-    <div role="tablist" aria-label="Results" onKeyDown={onKeyDown} className="flex gap-3 overflow-x-auto overflow-y-hidden border-b border-line px-6 sm:gap-6">
+    <div role="tablist" aria-label="Results" onKeyDown={onKeyDown} className="flex gap-3 overflow-x-auto overflow-y-hidden border-b border-line px-4 text-sm sm:gap-6 sm:px-6 sm:text-base">
       {tabs.map(([key, label]) => (
         <button
           key={key}

@@ -191,8 +191,50 @@ function ask(text) {
   fireEvent.keyDown(screen.getByLabelText('Question about this repository'), { key: 'Enter' })
 }
 
+const showAnswers = async () => fireEvent.click(await screen.findByRole('button', { name: /^(Answers|Examples)/ }))
+
+test('a question can be asked from every tab, and the page being read stays', async () => {
+  await openTab('Overview')
+  answers['POST /chat'] = [201, answered('It adds ⟦1⟧.')]
+  for (const name of ['Overview', 'Files', 'Architecture', 'Explanation', 'Review']) {
+    fireEvent.click(screen.getByRole('tab', { name }))
+    expect(screen.getByLabelText('Question about this repository').disabled).toBe(false)
+  }
+  ask('How?')
+  await screen.findByRole('button', { name: /^Source 1/ })
+  expect(screen.getByRole('tab', { name: 'Review' }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Hide' }))
+  expect(screen.queryByRole('list', { name: 'Conversation' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Answers 1' }))
+  expect(screen.getByRole('list', { name: 'Conversation' }).textContent).toContain('It adds')
+})
+
+test('questions wait until the code is searchable, and then show earlier ones', async () => {
+  answers['/chat'] = [200, [answered('An earlier answer.')]]
+  const stages = [stage('map', 'done'), stage('index', 'running')]
+  await openTab('Files', { ...complete, status: 'running', stages })
+  const box = screen.getByLabelText('Question about this repository')
+  expect([box.disabled, box.placeholder]).toEqual([true, 'Preparing the search'])
+  await vi.waitFor(() => expect(stream.send).toBeTruthy())
+  answers['/api/analyses/abc'] = [200, complete]
+  stream.send({ ...complete, files: undefined, summary: undefined })
+  await vi.waitFor(() => expect(box.disabled).toBe(false))
+  expect(box.placeholder).toBe('Ask about the code')
+  expect(await screen.findByRole('button', { name: 'Answers 1' })).toBeTruthy()
+})
+
+test('an example question is sent with one click', async () => {
+  await openTab('Overview')
+  answers['POST /chat'] = [201, answered('In main ⟦1⟧.', { question: 'Where does the program start?' })]
+  await showAnswers()
+  fireEvent.click(screen.getByRole('button', { name: 'Where does the program start?' }))
+  await screen.findByRole('button', { name: /^Source 1/ })
+  const [, options] = fetch.mock.calls.find(([, sent]) => sent?.method === 'POST')
+  expect(JSON.parse(options.body).question).toBe('Where does the program start?')
+})
+
 test('an answer shows its sources, and a source opens the code', async () => {
-  await openTab('Chat')
+  await openTab('Overview')
   answers['POST /chat'] = [201, answered('It calls `go` ⟦1⟧.')]
   answers['/files/src/main.py'] = [200, source]
   ask('How?')
@@ -206,7 +248,8 @@ test('an answer shows its sources, and a source opens the code', async () => {
 test('a hostile answer cannot add HTML, links or images', async () => {
   const hostile = 'Hi <img src=x onerror=alert(1)> <script>alert(1)</script> [click](https://evil.example) ![p](https://evil.example/p.png) ⟦1⟧ ⟦9⟧'
   answers['/chat'] = [200, [answered(hostile)]]
-  await openTab('Chat')
+  await openTab('Overview')
+  await showAnswers()
   await screen.findByRole('button', { name: /^Source 1/ })
   const chat = screen.getByRole('list', { name: 'Conversation' })
   expect(chat.querySelectorAll('img, a, script')).toHaveLength(0)
@@ -215,7 +258,7 @@ test('a hostile answer cannot add HTML, links or images', async () => {
 })
 
 test('when no model answers, the question can be sent again', async () => {
-  await openTab('Chat')
+  await openTab('Overview')
   answers['POST /chat'] = [503, { detail: 'No chat model can answer right now.' }]
   ask('How does it work?')
   expect((await screen.findByRole('alert')).textContent).toBe('No chat model can answer right now.')
@@ -224,7 +267,8 @@ test('when no model answers, the question can be sent again', async () => {
 
 test('an unanswered question has no sources', async () => {
   answers['/chat'] = [200, [answered('The code does not show it.', { answered: false, citations: [] })]]
-  await openTab('Chat')
+  await openTab('Overview')
+  await showAnswers()
   expect(await screen.findByText('The code does not show it.')).toBeTruthy()
   expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull()
 })
@@ -232,8 +276,8 @@ test('an unanswered question has no sources', async () => {
 test('arrow keys move between tabs', async () => {
   await openTab('Overview')
   fireEvent.keyDown(screen.getByRole('tab', { name: 'Overview' }), { key: 'ArrowLeft' })
-  expect(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true')
-  expect(document.activeElement.textContent).toBe('Chat')
+  expect(screen.getByRole('tab', { name: 'Review' }).getAttribute('aria-selected')).toBe('true')
+  expect(document.activeElement.textContent).toBe('Review')
 })
 
 test('the architecture tab explains itself while the diagram is being made', async () => {
