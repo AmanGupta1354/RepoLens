@@ -1,0 +1,29 @@
+{
+  "name": "snippets",
+  "about": "No planted bugs, Python: everything reported here is a false alarm unless it turns out to be real",
+  "url": "https://github.com/example/snippets",
+  "commit": "",
+  "bugs": [],
+  "questions": [
+    {
+      "question": "How long can a snippet stay online?",
+      "files": [
+        "snippets/api.py",
+        "README.md"
+      ]
+    },
+    {
+      "question": "How is the key that deletes a snippet stored?",
+      "files": [
+        "snippets/store.py"
+      ]
+    },
+    {
+      "question": "What protects a visitor from scripts inside a snippet?",
+      "files": [
+        "snippets/page.py",
+        "snippets/api.py"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "name": "timesheet",
+  "about": "Planted bugs, Python: a command line tool",
+  "url": "https://github.com/example/timesheet",
+  "commit": "",
+  "bugs": [
+    {
+      "id": "T1",
+      "what": "Only the month is compared, so hours from the same month of other years are billed too.",
+      "places": [
+        {
+          "path": "timesheet/entries.py",
+          "line": 44,
+          "code": "return [entry for entry in entries if entry.day.month == month.month]"
+        }
+      ]
+    },
+    {
+      "id": "T2",
+      "what": "The generator is used up by the sum, so the invoice has no lines.",
+      "places": [
+        {
+          "path": "timesheet/invoice.py",
+          "line": 35,
+          "code": "worked = (entry for entry in entries if entry.client == client)"
+        },
+        {
+          "path": "timesheet/invoice.py",
+          "line": 37,
+          "code": "lines = [f\"{entry.day:%d.%m.}  {entry.hours:>6.2f} h  {entry.task}\" for entry in worked]"
+        }
+      ]
+    },
+    {
+      "id": "T3",
+      "what": "Opening the file for writing empties it before the old invoices are read, so all earlier ones are lost.",
+      "places": [
+        {
+          "path": "timesheet/ledger.py",
+          "line": 24,
+          "code": "with path.open(\"w\", encoding=\"utf-8\") as file:"
+        },
+        {
+          "path": "timesheet/ledger.py",
+          "line": 25,
+          "code": "invoices = load(path)"
+        }
+      ]
+    },
+    {
+      "id": "T4",
+      "what": "upload() returns True even if every attempt failed, so nobody learns that an invoice was not sent.",
+      "places": [
+        {
+          "path": "timesheet/upload.py",
+          "line": 24,
+          "code": "return True"
+        },
+        {
+          "path": "timesheet/upload.py",
+          "line": 20,
+          "code": "except (urllib.error.URLError, TimeoutError) as problem:"
+        }
+      ]
+    },
+    {
+      "id": "T5",
+      "what": "The text of the CSV file, which clients can change, becomes part of a shell command.",
+      "places": [
+        {
+          "path": "timesheet/mailing.py",
+          "line": 8,
+          "code": "done = subprocess.run(f\"echo '{text}' | mail -s '{subject}' {address}\", shell=True)"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "question": "How is the tax of an invoice calculated and rounded?",
+      "files": [
+        "timesheet/invoice.py"
+      ]
+    },
+    {
+      "question": "What happens when a row of the CSV file cannot be read?",
+      "files": [
+        "timesheet/entries.py",
+        "timesheet/__main__.py"
+      ]
+    },
+    {
+      "question": "How does the program avoid billing a client twice for the same month?",
+      "files": [
+        "timesheet/ledger.py",
+        "timesheet/__main__.py"
+      ]
+    }
+  ]
+}

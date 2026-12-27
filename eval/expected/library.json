@@ -1,0 +1,108 @@
+{
+  "name": "library",
+  "about": "Planted bugs, Python: an API with a database",
+  "url": "https://github.com/example/library",
+  "commit": "",
+  "bugs": [
+    {
+      "id": "L1",
+      "what": "A session should end after two hours, but timedelta.seconds leaves out whole days, so an old session works again for two hours of every day.",
+      "places": [
+        {
+          "path": "library/auth.py",
+          "line": 42,
+          "code": "if age.seconds > SESSION_SECONDS:"
+        }
+      ]
+    },
+    {
+      "id": "L2",
+      "what": "The fine should be at most 10 euros. max() makes it at least 10 euros, and without a limit.",
+      "places": [
+        {
+          "path": "library/fines.py",
+          "line": 14,
+          "code": "return max(days_late * PER_DAY, LIMIT)"
+        }
+      ]
+    },
+    {
+      "id": "L3",
+      "what": "The member who has waited longest should be next. DESC picks the one who reserved last.",
+      "places": [
+        {
+          "path": "library/reservations.py",
+          "line": 26,
+          "code": "\"SELECT member_id FROM reservations WHERE book_id = ? ORDER BY created_at DESC LIMIT 1\", (book_id,)"
+        }
+      ]
+    },
+    {
+      "id": "L4",
+      "what": "Any member can cancel the reservation of any other member, because nothing compares the owner.",
+      "places": [
+        {
+          "path": "library/api.py",
+          "line": 106,
+          "code": "found = reservations.cancel(connection, reservation_id)"
+        },
+        {
+          "path": "library/api.py",
+          "line": 104,
+          "code": "def cancel(reservation_id: int, member_id: int = Depends(current_member)) -> None:"
+        },
+        {
+          "path": "library/reservations.py",
+          "line": 45,
+          "code": "def cancel(connection: sqlite3.Connection, reservation_id: int) -> bool:"
+        },
+        {
+          "path": "library/reservations.py",
+          "line": 47,
+          "code": "return connection.execute(\"DELETE FROM reservations WHERE id = ?\", (reservation_id,)).rowcount == 1"
+        }
+      ]
+    },
+    {
+      "id": "L5",
+      "what": "renew() gets the member and the loan in the wrong order, so it finds no loan or the wrong one.",
+      "places": [
+        {
+          "path": "library/api.py",
+          "line": 78,
+          "code": "return {\"due_on\": loans.renew(connection, member_id, loan_id, date.today())}"
+        },
+        {
+          "path": "library/loans.py",
+          "line": 52,
+          "code": "def renew(connection: sqlite3.Connection, loan_id: int, member_id: int, today: date) -> str:"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "question": "How many books may a member borrow at the same time?",
+      "files": [
+        "library/loans.py"
+      ]
+    },
+    {
+      "question": "How long does a login stay valid?",
+      "files": [
+        "library/auth.py"
+      ]
+    },
+    {
+      "question": "What stops two members from borrowing the same book at the same time?",
+      "files": [
+        "library/database.py",
+        "library/loans.py"
+      ]
+    },
+    {
+      "question": "How can a member pay a fine with a credit card?",
+      "files": []
+    }
+  ]
+}

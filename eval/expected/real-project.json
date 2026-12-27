@@ -1,0 +1,121 @@
+{
+  "name": "real-project",
+  "about": "A real project with two known bugs. It was never used to improve a prompt",
+  "url": "https://github.com/AmanGupta1354/Automated-EDA-NL-Query-Tool-",
+  "commit": "6450edd3f7b1b452df5a39f220b768a8faed75fa",
+  "bugs": [
+    {
+      "id": "P1",
+      "what": "cache_key() removes punctuation, so 'age > 30' and 'age < 30' share one cached answer.",
+      "places": [
+        {
+          "path": "backend/app/routers/query.py",
+          "line": 50,
+          "code": "def cache_key(question: str) -> str:"
+        },
+        {
+          "path": "backend/app/routers/query.py",
+          "line": 52,
+          "code": "return \" \".join(re.sub(r\"[^\\w\\s]\", \" \", question.lower()).split())"
+        },
+        {
+          "path": "backend/app/routers/query.py",
+          "line": 68,
+          "code": "key = cache_key(body.question)"
+        },
+        {
+          "path": "backend/app/routers/query.py",
+          "line": 77,
+          "code": "session.answer_cache[key] = response.model_dump()"
+        }
+      ]
+    },
+    {
+      "id": "P2",
+      "what": "validate_code() checks attributes against a short list and misses pd.io.common.os, so generated code can reach the os module.",
+      "places": [
+        {
+          "path": "backend/app/core/code_safety.py",
+          "line": 87,
+          "code": "if isinstance(node, ast.Attribute):"
+        },
+        {
+          "path": "backend/app/core/code_safety.py",
+          "line": 91,
+          "code": "if attr in BLOCKED_ATTRIBUTES:"
+        },
+        {
+          "path": "backend/app/core/code_safety.py",
+          "line": 49,
+          "code": "BLOCKED_ATTRIBUTES = {\"save\", \"savetxt\", \"load\", \"loadtxt\", \"fromfile\", \"tofile\", \"pipe\"}"
+        },
+        {
+          "path": "backend/app/core/code_safety.py",
+          "line": 37,
+          "code": "BLOCKED_NAMES = {"
+        },
+        {
+          "path": "backend/app/core/code_safety.py",
+          "line": 93,
+          "code": "if attr.startswith(BLOCKED_ATTRIBUTE_PREFIXES) and attr not in ALLOWED_TO_ATTRIBUTES:"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "question": "Which file types can be uploaded, and where is that checked?",
+      "files": [
+        "backend/app/core/file_io.py"
+      ]
+    },
+    {
+      "question": "Where does the server keep an uploaded dataset between two requests?",
+      "files": [
+        "backend/app/session_store.py"
+      ]
+    },
+    {
+      "question": "How does the app decide whether a question is about the data or about machine learning?",
+      "files": [
+        "backend/app/core/chat_router.py"
+      ]
+    },
+    {
+      "question": "How does the app choose which cleaning method to suggest for a column?",
+      "files": [
+        "backend/app/core/clean_advisor.py"
+      ]
+    },
+    {
+      "question": "How is the correlation matrix for the overview calculated?",
+      "files": [
+        "backend/app/core/eda.py"
+      ]
+    },
+    {
+      "question": "Which code runs in the browser when I drop a file on the upload area?",
+      "files": [
+        "frontend/src/components/upload/UploadDropzone.jsx",
+        "frontend/src/workspace/UploadStage.jsx"
+      ]
+    },
+    {
+      "question": "How does the app guess which column is the target?",
+      "files": [
+        "backend/app/core/ml_guide.py"
+      ]
+    },
+    {
+      "question": "How is the cleaned data turned into a file that I can download?",
+      "files": [
+        "backend/app/core/file_io.py",
+        "backend/app/routers/export.py"
+      ]
+    },
+    {
+      "question": "How can a user reset a forgotten password?",
+      "files": []
+    }
+  ]
+}

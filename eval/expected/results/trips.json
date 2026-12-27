@@ -1,0 +1,140 @@
+{
+  "name": "trips",
+  "commit": "c6e6e31c101735eb8e332094a314224587a9c00b",
+  "date": "2026-12-27",
+  "status": "complete",
+  "problems": [],
+  "code_files": 12,
+  "code_lines": 371,
+  "seconds": 71.3,
+  "calls": 13,
+  "tokens": 50828,
+  "models": {
+    "architect": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "chat": {
+      "gpt-oss-120b": 2,
+      "gemini-3.5-flash-lite": 1
+    },
+    "embeddings": {
+      "gemini-embedding-2": 5
+    },
+    "explainer": {
+      "nemotron-3.5-super-vl-120b-a12b": 3
+    },
+    "file_notes": {
+      "gemini-3.5-flash-lite": 1
+    },
+    "reviewer": {
+      "nemotron-3.5-super-vl-120b-a12b": 2
+    },
+    "summary": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "verifier": {
+      "gemini-3.5-flash-lite": 4
+    }
+  },
+  "findings": [
+    {
+      "id": "R1",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "high",
+      "path": "client/src/Comments.jsx",
+      "start": 1,
+      "end": 4,
+      "title": "Stored comment HTML is rendered without escaping, causing XSS",
+      "explanation": "A comment's text is stored verbatim and later inserted into the page with dangerouslySetInnerHTML after only URL-like substrings are turned into links. Everything else in the text is inserted raw, so a comment such as <img src=x onerror=alert(1)> runs JavaScript in every visitor's browser. The server performs no sanitization when the comment is written.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The function 'withLinks' only replaces URLs with HTML anchor tags and does not escape other HTML characters. Since comment text is rendered using 'dangerouslySetInnerHTML', any raw HTML or script tags passed in the comment text will execute. Thus, stored comments are rendered without escaping, leading to XSS.",
+      "judgement": "J5",
+      "why": "Describes the planted bug: the text of a comment becomes HTML."
+    },
+    {
+      "id": "R2",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "high",
+      "path": "client/src/Comments.jsx",
+      "start": 20,
+      "end": 20,
+      "title": "Stored XSS through comment text",
+      "explanation": "Comment text is inserted into the page as raw HTML. withLinks only wraps URL matches in <a> tags and leaves the rest of the text unescaped, so any HTML or script tags a member submits in a comment are executed in every viewer's browser. The server performs no HTML sanitization on comments.",
+      "found_by": [
+        "Model review",
+        "Semgrep js-html-from-variable"
+      ],
+      "second_model": "holds: The component renders comment text using 'dangerouslySetInnerHTML' after only replacing URLs with link tags, without escaping HTML characters. This allows stored XSS if a comment contains arbitrary HTML or script tags.",
+      "judgement": "J5",
+      "why": "The same planted bug again, reported at the line that shows the text."
+    },
+    {
+      "id": "R3",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "high",
+      "path": "server/export.js",
+      "start": 21,
+      "end": 23,
+      "title": "CSV export drops all expense rows",
+      "explanation": "toCsv uses forEach with an async callback, so it does not wait for the exchange-rate fetches. The function returns the CSV immediately after scheduling the fetches, before any lines.push has run. The downloaded CSV contains only the header row, missing every expense.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The function uses 'expenses.forEach' with an asynchronous callback without awaiting it, causing 'lines.map' to execute and return before any expense rows are pushed. Therefore, passing a non-empty list of expenses results in all expense rows being dropped.",
+      "judgement": "J2",
+      "why": "Describes the planted bug: the file is written before the lines are in it."
+    },
+    {
+      "id": "R4",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "medium",
+      "path": "server/export.js",
+      "start": 5,
+      "end": 7,
+      "title": "Export calls an external rate service chosen from stored trip currency",
+      "explanation": "toCsv fetches https://rates.trips.example/v1/<currency> once per expense, where currency comes from the trip record. A trip created with a non-EUR currency therefore triggers outbound requests during export; if currency validation is ever weakened, an attacker could steer these requests and abuse the server as a request generator.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The function toEuros takes the currency parameter and fetches the rate from the external service using encodeURIComponent(currency). Since toCsv passes trip.currency into toEuros, the code indeed calls an external rate service chosen from the stored trip currency.",
+      "judgement": "wrong",
+      "why": "The address of the service is fixed, only three capital letters are accepted as a currency, and they are encoded. The finding itself says it needs weaker checks than the code has."
+    }
+  ],
+  "answers": [
+    {
+      "question": "How are the cents shared out when an amount cannot be divided evenly?",
+      "answered": true,
+      "cited": [
+        "server/settle.js"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "Which currencies are accepted when I create a trip?",
+      "answered": true,
+      "cited": [
+        "server/index.js"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "How does the browser remember which trips I have opened?",
+      "answered": true,
+      "cited": [
+        "client/src/App.jsx"
+      ],
+      "model": "flash_lite"
+    }
+  ]
+}

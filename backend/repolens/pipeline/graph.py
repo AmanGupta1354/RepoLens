@@ -84,7 +84,11 @@ class Outcome:
     status: str = "done"  # or "partial", when some of the work could not be done
 
 
-def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
+def build_pipeline(
+    db: Database, router: LlmRouter, vectors: VectorStore, fetch: Callable[[str, str], list[SourceFile]] | None = None
+):
+    """The evaluation passes its own `fetch`, because its test repositories are folders and not on GitHub."""
+
     def stage(name: str, work: Callable[[State], Outcome]):
         """Record when a node starts and ends, so the UI can show progress."""
 
@@ -105,7 +109,7 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
         return node
 
     def run_download(state: State) -> Outcome:
-        files = download(state["url"], state["sha"])
+        files = (fetch or download)(state["url"], state["sha"])
         read = sum(file.text is not None for file in files)
         return Outcome(f"{read} files read, {len(files) - read} skipped", {"files": files})
 

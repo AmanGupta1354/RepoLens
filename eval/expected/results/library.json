@@ -1,0 +1,143 @@
+{
+  "name": "library",
+  "commit": "7ac0f3708dd8cf7fc3be198240ba7c626d90106b",
+  "date": "2026-12-27",
+  "status": "complete",
+  "problems": [],
+  "code_files": 7,
+  "code_lines": 334,
+  "seconds": 166.4,
+  "calls": 20,
+  "tokens": 50023,
+  "models": {
+    "architect": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "chat": {
+      "gpt-oss-120b": 3,
+      "gemini-3.5-flash-lite": 1
+    },
+    "embeddings": {
+      "gemini-embedding-2": 6
+    },
+    "explainer": {
+      "nemotron-3.5-super-vl-120b-a12b": 5
+    },
+    "file_notes": {
+      "gemini-3.5-flash-lite": 1
+    },
+    "reviewer": {
+      "nemotron-3.5-super-vl-120b-a12b": 2
+    },
+    "summary": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "verifier": {
+      "gemini-3.5-flash-lite": 4
+    }
+  },
+  "findings": [
+    {
+      "id": "R1",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "high",
+      "path": "library/auth.py",
+      "start": 41,
+      "end": 43,
+      "title": "Session expiry check uses timedelta.seconds instead of total_seconds",
+      "explanation": "member_of computes the session age and compares age.seconds to SESSION_SECONDS. timedelta.seconds only holds the seconds within a day (0-86399), ignoring days, so a session older than 24 hours can still pass the check during a two-hour window each day. An old stolen session token can therefore remain usable longer than the intended two-hour lifetime.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The variable 'age' is a 'timedelta' object. Using 'age.seconds' only checks the time component within the current day and ignores whole days, so a session older than 24 hours can incorrectly pass the check if its seconds portion is below the limit.",
+      "judgement": "L1",
+      "why": "Describes the planted bug: whole days are ignored, so an old session works again."
+    },
+    {
+      "id": "R2",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "high",
+      "path": "library/fines.py",
+      "start": 14,
+      "end": 14,
+      "title": "Late fine is at least 10 euros instead of at most",
+      "explanation": "The docstring says a member never pays more than 10 euros, but max() returns the larger of the fine and the limit. A book one day late (25 cents) is charged 10 euros because max(25, 1000) = 1000. It should be min() so the fine is capped at 10 euros.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The function uses 'max(days_late * PER_DAY, LIMIT)' instead of 'min', making the fine at least 10 euros rather than capping it at 10 euros.",
+      "judgement": "L2",
+      "why": "Describes the planted bug: max() instead of min()."
+    },
+    {
+      "id": "R3",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "high",
+      "path": "library/reservations.py",
+      "start": 45,
+      "end": 47,
+      "title": "Reservation cancel does not check that the caller owns the reservation",
+      "explanation": "cancel deletes a reservation by id only, with no member_id condition. Any logged-in member can supply another member's reservation_id from the URL path and delete it, because reservations.cancel never verifies ownership and the API endpoint passes no member check through.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The function reservations.cancel deletes a reservation by its ID without filtering by member_id. Furthermore, the API endpoint receives member_id via dependency injection but never passes it to the cancel function, allowing any member to delete any reservation.",
+      "judgement": "L4",
+      "why": "Describes the planted bug: the owner is never compared."
+    },
+    {
+      "id": "R4",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "medium",
+      "path": "library/reservations.py",
+      "start": 25,
+      "end": 26,
+      "title": "next_in_line returns the newest reservation instead of the oldest",
+      "explanation": "The docstring says whoever waited longest comes first, but ORDER BY created_at DESC picks the most recent reservation. The member who reserved longest is skipped, so borrow and renew checks in loans.py give the book to the wrong person.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The SQL query sorts by 'created_at DESC', which places the most recent timestamp first and returns the newest reservation. To give the book to whoever waited longest, it should sort in ascending order ('ASC') to find the oldest reservation.",
+      "judgement": "L3",
+      "why": "Describes the planted bug: the newest reservation comes first."
+    }
+  ],
+  "answers": [
+    {
+      "question": "How many books may a member borrow at the same time?",
+      "answered": true,
+      "cited": [
+        "library/loans.py"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "How long does a login stay valid?",
+      "answered": false,
+      "cited": [],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "What stops two members from borrowing the same book at the same time?",
+      "answered": true,
+      "cited": [
+        "library/database.py"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "How can a member pay a fine with a credit card?",
+      "answered": false,
+      "cited": [],
+      "model": "gpt_oss"
+    }
+  ]
+}

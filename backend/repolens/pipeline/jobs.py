@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 
 from repolens.db import Database
 from repolens.ingest.git_fetch import IngestError
@@ -14,9 +15,9 @@ log = logging.getLogger("repolens")
 
 
 class JobRunner:
-    def __init__(self, db: Database, router: LlmRouter, vectors: VectorStore):
+    def __init__(self, db: Database, router: LlmRouter, vectors: VectorStore, fetch: Callable | None = None):
         self.db, self.config = db, router.settings.config
-        self.pipeline = build_pipeline(db, router, vectors)
+        self.pipeline = build_pipeline(db, router, vectors, fetch)
         self.one_at_a_time = asyncio.Lock()
         self.tasks: set[asyncio.Task] = set()  # asyncio forgets tasks that nobody holds
         self.budgets: list[Budget] = []  # of the running analysis

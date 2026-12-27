@@ -1,0 +1,160 @@
+{
+  "name": "timesheet",
+  "commit": "97a68496de3fd2265d19f7378a7329979245b28b",
+  "date": "2026-12-27",
+  "status": "complete",
+  "problems": [],
+  "code_files": 8,
+  "code_lines": 247,
+  "seconds": 125.4,
+  "calls": 15,
+  "tokens": 48811,
+  "models": {
+    "architect": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "chat": {
+      "gpt-oss-120b": 2,
+      "gemini-3.5-flash-lite": 1
+    },
+    "embeddings": {
+      "gemini-embedding-2": 5
+    },
+    "explainer": {
+      "nemotron-3.5-super-vl-120b-a12b": 4
+    },
+    "file_notes": {
+      "gemini-3.5-flash-lite": 1
+    },
+    "reviewer": {
+      "nemotron-3.5-super-vl-120b-a12b": 2
+    },
+    "summary": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "verifier": {
+      "gemini-3.5-flash-lite": 5
+    }
+  },
+  "findings": [
+    {
+      "id": "R1",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "high",
+      "path": "timesheet/invoice.py",
+      "start": 33,
+      "end": 36,
+      "title": "Generator is consumed before the line list is built",
+      "explanation": "worked is a generator. The sum on line 36 iterates it to the end, so the list comprehension on line 37 iterates an exhausted generator and produces no lines. The invoice then shows hours and totals but none of the per-day line items the client is supposed to check.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The generator expression 'worked' is fully consumed when passed to 'sum' on line 36. When it is iterated again in the list comprehension on line 37, it is exhausted and yields no items, resulting in an empty 'lines' list.",
+      "judgement": "T2",
+      "why": "Describes the planted bug: the generator is empty when the lines are made."
+    },
+    {
+      "id": "R2",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "high",
+      "path": "timesheet/mailing.py",
+      "start": 6,
+      "end": 8,
+      "title": "Shell injection in send_mail through user-controlled text and address",
+      "explanation": "send_mail builds a shell command from address, subject and text and runs it with shell=True. The invoice text contains the task field from the CSV, and the address comes from settings, so a single quote or shell metacharacter in either can break out of the echo/mail command and execute arbitrary commands.",
+      "found_by": [
+        "Model review",
+        "Bandit B602"
+      ],
+      "second_model": "holds: The function uses 'shell=True' and formats 'text', 'subject', and 'address' directly into a shell command string, allowing shell injection if any of these parameters contain single quotes or shell metacharacters.",
+      "judgement": "T5",
+      "why": "Describes the planted bug: text from the CSV file reaches a shell."
+    },
+    {
+      "id": "R3",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "high",
+      "path": "timesheet/upload.py",
+      "start": 16,
+      "end": 18,
+      "title": "upload always reports success even when every attempt failed",
+      "explanation": "The loop breaks on success but nothing tracks failure. After all retries are exhausted the function still reaches return True on line 25, so callers cannot tell that the upload failed and never retry those invoices by hand.",
+      "found_by": [
+        "Model review",
+        "Bandit B310"
+      ],
+      "second_model": "holds: The function loops through the attempts and catches network errors, but after the loop finishes it unconditionally executes return True, meaning it always reports success even if all attempts failed.",
+      "judgement": "T4",
+      "why": "Describes the planted bug: the function always returns True."
+    },
+    {
+      "id": "R4",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "medium",
+      "path": "timesheet/entries.py",
+      "start": 42,
+      "end": 44,
+      "title": "in_month ignores the year, so it mixes entries from different years",
+      "explanation": "The filter only compares entry.day.month with month.month. Billing March 2026 also pulls in March 2025 entries, producing invoices with the wrong hours and totals.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The function 'in_month' compares only the month attribute of 'entry.day' and 'month', omitting the year check. This causes entries from the same month in different years to be included together.",
+      "judgement": "T1",
+      "why": "Describes the planted bug: the year is not compared."
+    },
+    {
+      "id": "R5",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "medium",
+      "path": "timesheet/upload.py",
+      "start": 11,
+      "end": 14,
+      "title": "upload_url scheme is not validated before urlopen",
+      "explanation": "upload_url comes from settings and is inserted directly into a URL opened by urllib.request.urlopen. There is no check on the scheme, so an attacker-controlled settings.toml could point it at file://, ftp:// or an external server, causing local file access or exfiltration of invoice contents.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The function 'upload' passes the URL directly to 'urllib.request.Request' without checking if the scheme is valid. Providing an unsupported scheme will cause 'urllib' to fail when opening the request.",
+      "judgement": "wrong",
+      "why": "The address comes from the settings file of the person who runs the program. Whoever can change that file needs no other way in."
+    }
+  ],
+  "answers": [
+    {
+      "question": "How is the tax of an invoice calculated and rounded?",
+      "answered": true,
+      "cited": [
+        "timesheet/invoice.py"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "What happens when a row of the CSV file cannot be read?",
+      "answered": true,
+      "cited": [
+        "timesheet/entries.py"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "How does the program avoid billing a client twice for the same month?",
+      "answered": true,
+      "cited": [
+        "timesheet/__main__.py",
+        "timesheet/ledger.py"
+      ],
+      "model": "flash_lite"
+    }
+  ]
+}

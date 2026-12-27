@@ -25,7 +25,7 @@ RepoLens is being built in phases.
 | 6 | A second model that tries to disprove each finding | Done |
 | 7 | Detailed explanation, page index and a question bar on every page | Done |
 | 8 | Start page, Markdown report, keyboard and accessibility checks | Done |
-| 9 | Evaluation | Planned |
+| 9 | Evaluation on repositories with known bugs | Done |
 
 ## Setup
 
@@ -225,6 +225,36 @@ python scripts/try_router.py
 - Free models can be slow or unavailable. When the first-choice models do not respond, the
   overview, the diagram, the explanation, the review and the second check take a few minutes.
 
+## How good is it?
+
+Measured on 27 December 2026 on four small test repositories and one real project. Three of the small ones have five planted bugs
+each, and the fourth has none. The real project has 10,162 lines and two known bugs, and nothing in RepoLens was tuned on it.
+
+| | Test repositories | Real project |
+|---|---|---|
+| Findings that are right | 11 of 13 (85%) | 2 of 7 (29%) |
+| Known bugs found | 10 of 15 (67%) | **0 of 2** |
+| Time | 1 to 3 minutes each | 4 min 38 s |
+| Model calls and tokens | 7 to 20 calls, 23,000 to 51,000 tokens | 40 calls, 426,000 tokens |
+
+- **On real code, treat the review as a list of places to look at, not as a list of bugs.** Most of its findings were false alarms,
+  and it read both files with a known bug without noticing it.
+- The second model helps on real code: it rejected six findings, and all six were false alarms. Of the findings it agreed with, 2 of 4
+  were right. On the test repositories it rejected nothing, not even the two false alarms.
+- The chat cited the right file for 17 of 20 questions (85%). The other three times it said that the code shows no answer, although
+  it does. It also said so for the two questions that really have no answer.
+- Each repository was analysed once, and the first-choice review models did not respond that day. A backup model wrote all
+  findings. The numbers are small, so another run can differ.
+
+[All results](eval/RESULTS.md) are written by a script. The answer keys and the reason for every judgement are in `eval/expected/`.
+To repeat the measurement, which uses real quota, delete `eval/expected/results/` and run:
+
+```
+python eval/run_eval.py
+```
+
+Then read the code behind each finding, fill in `judgement` and `why` in the result files, and run it again with `--score`.
+
 ## Tests
 
 The tests need no API keys.
@@ -243,6 +273,7 @@ npm --prefix frontend test
 | `backend/tests/` | Backend tests |
 | `frontend/` | React interface |
 | `scripts/` | Provider check, router demo and development server |
+| `eval/` | Test repositories, answer keys, results and the script that measures them |
 
 ## Built with
 

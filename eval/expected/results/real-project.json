@@ -1,0 +1,369 @@
+{
+  "name": "real-project",
+  "commit": "6450edd3f7b1b452df5a39f220b768a8faed75fa",
+  "date": "2026-12-27",
+  "status": "partial",
+  "problems": [
+    "verify: 10 of 13 findings checked by a second model, 6 rejected. The limit of 40 model calls was reached."
+  ],
+  "code_files": 100,
+  "code_lines": 10162,
+  "seconds": 278.8,
+  "calls": 40,
+  "tokens": 426026,
+  "models": {
+    "architect": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "chat": {
+      "gpt-oss-120b": 3,
+      "gemini-3.5-flash-lite": 6
+    },
+    "embeddings": {
+      "gemini-embedding-2": 21
+    },
+    "explainer": {
+      "nemotron-3.5-super-vl-120b-a12b": 3
+    },
+    "file_notes": {
+      "gemini-3.5-flash-lite": 6
+    },
+    "reviewer": {
+      "nemotron-3.5-super-vl-120b-a12b": 10
+    },
+    "summary": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "verifier": {
+      "gemini-3.5-flash-lite": 11
+    }
+  },
+  "findings": [
+    {
+      "id": "R1",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "bug",
+      "severity": "high",
+      "path": "backend/app/core/guide_explainer.py",
+      "start": 111,
+      "end": 111,
+      "title": "summarize_guide crashes on empty models list",
+      "explanation": "summarize_guide() does report[\"models\"][0][\"name\"] at line 111 without checking that models is non-empty. If an ML Guide report has an empty models list, this raises IndexError and the deterministic fallback crashes instead of returning a summary.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: the second model pointed at no real line, so its answer does not count",
+      "judgement": "wrong",
+      "why": "_models() always returns at least three models, so the list is never empty."
+    },
+    {
+      "id": "R2",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "high",
+      "path": "backend/app/routers/export.py",
+      "start": 21,
+      "end": 23,
+      "title": "User-controlled filename injected into Content-Disposition header",
+      "explanation": "The uploaded filename is stored in session.filename and reflected verbatim into the Content-Disposition response header at line 29. A malicious upload filename containing CR/LF characters terminates the header and lets an attacker inject arbitrary HTTP headers (response splitting); a double-quote character breaks out of the quoted filename. No sanitization or encoding is applied.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The filename from the session is taken directly without sanitization and placed into the 'Content-Disposition' header, which allows potential header injection or quote breaking when using a malicious filename.",
+      "judgement": "real",
+      "why": "Borderline. The name is put into the header without escaping: a quote cuts it off, and a name in Hindi makes the export fail with error 500 (both tried with a small server of my own). The header splitting it also claims does not work, because the server refuses line breaks. The severity is too high."
+    },
+    {
+      "id": "R3",
+      "label": "REJECTED",
+      "verified": false,
+      "kind": "bug",
+      "severity": "high",
+      "path": "backend/app/routers/query.py",
+      "start": 81,
+      "end": 83,
+      "title": "Data questions return before LLM routing, so column encoding advice never runs",
+      "explanation": "When the rules say a question is about the data, `_answer` returns `try_fast_answer`'s result immediately (lines 85-88) and never reaches the `decision = route_question(...)` call on line 90. So even if rules route to `model_advice` or `encoding_advice`, the fast-path return short-circuits it and the user gets a computed answer instead of the ML-guide advice they asked for. The code should compute the route first and only use the fast answer for `data` routes.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "wrong: When a question asks for encoding advice, _fast_path_applies evaluates the route and returns False because it is not a data or concept route. Therefore, execution proceeds past the fast-path check to route_question, allowing column encoding advice to run correctly.",
+      "judgement": "wrong",
+      "why": "_fast_path_applies() returns False for advice questions, so they do reach the router."
+    },
+    {
+      "id": "R4",
+      "label": "REJECTED",
+      "verified": false,
+      "kind": "bug",
+      "severity": "high",
+      "path": "backend/app/session_store.py",
+      "start": 166,
+      "end": 168,
+      "title": "EDA profile uses cleared caches and session-is-cleaned reads stale state",
+      "explanation": "apply_cleaning clears guide_cache and answer_cache inside the lock, then reads session.working_df outside the lock to build the EDA report. session.is_cleaned compares working_df to original_df, which is correct after assignment, but the profile is generated outside the lock while another request could mutate working_df concurrently. More importantly, report[\"is_cleaned\"] is computed from session.is_cleaned after working_df has already been replaced, so it always reports True even when the cleaning method changed nothing (e.g. mean imputation on a column with no missing values, or drop_rows when no rows were missing).",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "wrong: The code updates session.working_df on line 162 before generating the EDA report and checking session.is_cleaned, ensuring both use the fresh working data. The cleared caches are for the ML guide and chat answers, which are unrelated to the EDA profile.",
+      "judgement": "wrong",
+      "why": "is_cleaned compares the two tables, so it is False when nothing changed. The route is async and never pauses inside, so no other cleaning can come between."
+    },
+    {
+      "id": "R5",
+      "label": "DESIGN NOTE",
+      "verified": false,
+      "kind": "design",
+      "severity": "medium",
+      "path": "backend/app/core/chat_router.py",
+      "start": 116,
+      "end": 118,
+      "title": "Model-advice questions without columns are forced to concept",
+      "explanation": "On line 118, any modelling question is routed to `model_advice` unless it is a concept phrase with no data reference. But a question like \"which model should I use?\" has no columns and is not a concept phrase, so `about_data` is false and `topics` from `match_topics` is empty; line 116-117 does not match, line 118 matches and returns `model_advice` — correct. However a question like \"what is overfitting?\" has `concept_phrase` true, `about_data` false, `topics` non-empty, so it correctly returns concept. The real issue: a concept phrase that also names data (e.g. \"what is the median of Age?\") hits line 116? `concept_phrase` true, `about_data` true, so line 116 is skipped; line 118 `is_modelling_question` may be false; it falls through to line 127 `if cols or DATASET_WORDS` -> `data`. That's fine. Actually I cannot confirm a concrete wrong output without `is_modelling_question` and `match_topics` bodies, so per the rules I should not report this since I can't confirm.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: it is a judgement, so there is nothing to disprove",
+      "judgement": "wrong",
+      "why": "The finding ends by saying that it found nothing."
+    },
+    {
+      "id": "R6",
+      "label": "REJECTED",
+      "verified": false,
+      "kind": "bug",
+      "severity": "medium",
+      "path": "backend/app/core/cleaning.py",
+      "start": 136,
+      "end": 137,
+      "title": "drop_rows drops rows missing in any column, not only the target column",
+      "explanation": "missing_mask is computed only for the target column, but df.loc[~missing_mask] aligns on the DataFrame index. If the index contains duplicate labels, rows whose index label coincides with a missing row in the target column are dropped even if their own target value is present. The result DataFrame can lose rows that should not have been dropped.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "wrong: The claim is wrong because 'missing_mask' is defined as 'df[column].isna()', which checks only the target column. Therefore, 'drop_rows' drops rows where the specified column is missing, leaving other columns untouched.",
+      "judgement": "wrong",
+      "why": "The mask and the table have the same index, so every row is matched with its own value."
+    },
+    {
+      "id": "R7",
+      "label": "REJECTED",
+      "verified": false,
+      "kind": "security",
+      "severity": "medium",
+      "path": "backend/app/core/nl_query_agent.py",
+      "start": 385,
+      "end": 387,
+      "title": "Cloud failure message can leak provider details",
+      "explanation": "When the cloud engine fails, build_chat_model raises CloudLLMError with a generic reason via _cloud_reason. But answer_question catches only CloudLLMError and re-raises it (line 383-384), so the raw CloudLLMError message reaches the caller. If the caller returns it to the user, details about the cloud provider or API key state could be exposed.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "wrong: Lines 385 to 387 handle connection or OS errors by raising an error about the local Ollama model, not cloud failures. Cloud errors are caught separately on line 383 and re-raised without modification. Thus, the targeted lines do not leak cloud provider details.",
+      "judgement": "wrong",
+      "why": "_cloud_reason() turns every error into one of five fixed sentences without details."
+    },
+    {
+      "id": "R8",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "medium",
+      "path": "backend/app/core/nl_query_agent.py",
+      "start": 438,
+      "end": 438,
+      "title": "LLM-generated code is executed on the server",
+      "explanation": "The planner LLM produces Python code from the user's question, and run_code executes it on a df copy. The code passes validate_code and referenced_columns first, but those are external functions I cannot see; if the static allowlist or restricted exec has a bypass, an attacker-controlled question can run arbitrary code server-side. There is no additional sandbox visible in this file.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The code extracts the 'code' string from the LLM plan and executes it using run_code(code, df) at line 438. Therefore, LLM-generated code is executed on the server.",
+      "judgement": "wrong",
+      "why": "Running checked code is what this app is for. The finding says itself that it did not see the checks, and it names no way around them."
+    },
+    {
+      "id": "R9",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "medium",
+      "path": "backend/app/session_store.py",
+      "start": 113,
+      "end": 115,
+      "title": "Sheet DataFrame read before lock, copied inside",
+      "explanation": "select_sheet reads session.pending_sheets[sheet_name] outside the lock and copies it inside. If the sheet entry is concurrently replaced or removed between the read and the copy, the session gets a stale or partial DataFrame. The read should happen inside the lock so the pending sheet cannot change underfoot.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: Checking session state and reading the DataFrame from session.pending_sheets happens outside the lock, allowing concurrent requests to pass validation simultaneously before the lock is acquired at line 114.",
+      "judgement": "wrong",
+      "why": "The route is async and never pauses inside, so two of these requests cannot overlap. The table is never changed after it was read."
+    },
+    {
+      "id": "R10",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "medium",
+      "path": "frontend/src/hooks/useEngine.js",
+      "start": 77,
+      "end": 78,
+      "title": "Second cloud failure rejects the first pending request instead of waiting",
+      "explanation": "When a second `cloud_failed` error arrives while `pending.current` is already set, line 77 rejects the earlier caller's promise with its own error, then replaces `pending.current` with the new request. The comment says the second failure should \"just wait for the same answer\", but the first caller is rejected instead of being resolved when the user switches engines. Two simultaneous failing queries leave one user with an unhandled error.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: When a second cloud failure happens while a prompt is already active, the code explicitly executes 'pending.current.reject(...)', which rejects the first pending request. This directly contradicts the comment stating that it waits for the same answer.",
+      "judgement": "real",
+      "why": "The chat and the ML guide share this switch. If both fail, the first one gets an error at once, and only the second is asked again on the local model."
+    },
+    {
+      "id": "R11",
+      "label": "REJECTED",
+      "verified": false,
+      "kind": "bug",
+      "severity": "medium",
+      "path": "frontend/src/hooks/useMlGuide.js",
+      "start": 50,
+      "end": 52,
+      "title": "useMlGuide reload effect runs with a stale target after unmount",
+      "explanation": "The effect schedules `load(targetRef.current)` on a zero-second timer. If the component unmounts or `datasetId` becomes null before the timer fires, the cleanup only clears the timer but `targetRef.current` may still point at a target that no longer belongs to the active dataset. `load` then runs with `!datasetId` false (or with a stale dataset) and calls `getGuide` for a dataset/session that is no longer current, potentially overwriting the new session's report with the old target's data.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "wrong: The useEffect cleanup function calls clearTimeout(timer) when the component unmounts, preventing the scheduled load from executing after unmount.",
+      "judgement": "wrong",
+      "why": "The timer is cleared when the component goes away, and the target is reset when there is no dataset."
+    },
+    {
+      "id": "R12",
+      "label": "REJECTED",
+      "verified": false,
+      "kind": "security",
+      "severity": "medium",
+      "path": "backend/app/core/code_safety.py",
+      "start": 161,
+      "end": 161,
+      "title": "Use of exec detected",
+      "explanation": "Use of exec detected.",
+      "found_by": [
+        "Bandit B102"
+      ],
+      "second_model": "wrong: The use of 'exec' on line 161 is intentional and fully guarded by static code validation and restricted builtins, making the warning a false positive regarding unmitigated risk.",
+      "judgement": "wrong",
+      "why": "Only says that exec is used, which is on purpose, and names no way around the checks. The reason of the second model is not right either: the checks are not complete."
+    },
+    {
+      "id": "R13",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "security",
+      "severity": "low",
+      "path": "backend/app/core/llm.py",
+      "start": 153,
+      "end": 155,
+      "title": "Ollama base URL from config is contacted without validation",
+      "explanation": "get_status and warmup_model send HTTP requests to OLLAMA_BASE_URL, which comes from configuration. If an operator sets that value to an internal or external address, the application will make requests there. There is no allowlist or scheme check on the URL.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: the limit for one analysis was reached first",
+      "judgement": "wrong",
+      "why": "The address comes from the configuration of the person who runs the server."
+    },
+    {
+      "id": "R14",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "bug",
+      "severity": "low",
+      "path": "frontend/src/api/client.js",
+      "start": 119,
+      "end": 121,
+      "title": "explainGuide returns the result of handleResponse though it always throws",
+      "explanation": "In `explainGuide`, when the response is not OK, `handleResponse(response)` always throws (it never returns), so the `return` on line 119 is dead code. This is not a behaviour bug today, but if `handleResponse` is ever changed to return instead of throw for some statuses, `explainGuide` would return `undefined` to the caller instead of signalling failure. More importantly the caller `useMlGuide.explain` catches errors from `explainGuide`; dead `return` masks intent.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: the limit for one analysis was reached first",
+      "judgement": "wrong",
+      "why": "The finding says itself that nothing goes wrong today."
+    }
+  ],
+  "answers": [
+    {
+      "question": "Which file types can be uploaded, and where is that checked?",
+      "answered": true,
+      "cited": [
+        "backend/app/core/file_io.py",
+        "frontend/src/workspace/UploadStage.jsx"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "Where does the server keep an uploaded dataset between two requests?",
+      "answered": true,
+      "cited": [
+        "backend/app/session_store.py"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "How does the app decide whether a question is about the data or about machine learning?",
+      "answered": true,
+      "cited": [
+        "README.md",
+        "backend/app/core/chat_router.py"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "How does the app choose which cleaning method to suggest for a column?",
+      "answered": false,
+      "cited": [],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "How is the correlation matrix for the overview calculated?",
+      "answered": false,
+      "cited": [],
+      "model": "flash_lite"
+    },
+    {
+      "question": "Which code runs in the browser when I drop a file on the upload area?",
+      "answered": true,
+      "cited": [
+        "frontend/src/api/client.js",
+        "frontend/src/components/upload/UploadDropzone.jsx",
+        "frontend/src/workspace/UploadStage.jsx"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "How does the app guess which column is the target?",
+      "answered": true,
+      "cited": [
+        "backend/app/core/ml_guide.py",
+        "backend/app/session_store.py"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "How is the cleaned data turned into a file that I can download?",
+      "answered": true,
+      "cited": [
+        "backend/app/core/file_io.py",
+        "backend/app/routers/export.py"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "How can a user reset a forgotten password?",
+      "answered": false,
+      "cited": [],
+      "model": "flash_lite"
+    }
+  ]
+}

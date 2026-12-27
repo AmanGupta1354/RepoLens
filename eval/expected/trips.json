@@ -1,0 +1,98 @@
+{
+  "name": "trips",
+  "about": "Planted bugs, JavaScript: a server and a React client",
+  "url": "https://github.com/example/trips",
+  "commit": "",
+  "bugs": [
+    {
+      "id": "J1",
+      "what": "sort() without a function compares numbers as texts, so the median of 900, 1000 and 10000 is wrong.",
+      "places": [
+        {
+          "path": "server/settle.js",
+          "line": 38,
+          "code": "const amounts = expenses.map((expense) => expense.amount).sort()"
+        }
+      ]
+    },
+    {
+      "id": "J2",
+      "what": "forEach() does not wait for async functions, so the CSV file is written before the expenses are in it.",
+      "places": [
+        {
+          "path": "server/export.js",
+          "line": 23,
+          "code": "expenses.forEach(async ({ title, paidBy, amount }) => {"
+        },
+        {
+          "path": "server/export.js",
+          "line": 26,
+          "code": "return lines.map((line) => line.map(cell).join(',')).join('\\r\\n')"
+        }
+      ]
+    },
+    {
+      "id": "J3",
+      "what": "The effect does not depend on tripId, so choosing another trip still shows the first one.",
+      "places": [
+        {
+          "path": "client/src/TripPage.jsx",
+          "line": 13,
+          "code": "}, [])"
+        },
+        {
+          "path": "client/src/TripPage.jsx",
+          "line": 12,
+          "code": "getTrip(tripId).then(setTrip, (problem) => setError(problem.message))"
+        }
+      ]
+    },
+    {
+      "id": "J4",
+      "what": "The form sends the amount in whole units, but the server expects cents: 12 is saved as 0.12 and 12.50 is refused.",
+      "places": [
+        {
+          "path": "client/src/ExpenseForm.jsx",
+          "line": 9,
+          "code": "amount: Number(fields.get('amount')),"
+        }
+      ]
+    },
+    {
+      "id": "J5",
+      "what": "The text of a comment is put into the page as HTML without escaping, so a comment can run scripts.",
+      "places": [
+        {
+          "path": "client/src/Comments.jsx",
+          "line": 20,
+          "code": "<p dangerouslySetInnerHTML={{ __html: withLinks(comment.text) }} />"
+        },
+        {
+          "path": "client/src/Comments.jsx",
+          "line": 4,
+          "code": "const withLinks = (text) => text.replace(LINK, (url) => `<a href=\"${url}\" rel=\"noreferrer\">${url}</a>`)"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "question": "How are the cents shared out when an amount cannot be divided evenly?",
+      "files": [
+        "server/settle.js"
+      ]
+    },
+    {
+      "question": "Which currencies are accepted when I create a trip?",
+      "files": [
+        "server/index.js"
+      ]
+    },
+    {
+      "question": "How does the browser remember which trips I have opened?",
+      "files": [
+        "client/src/App.jsx"
+      ]
+    }
+  ]
+}

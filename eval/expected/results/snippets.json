@@ -1,0 +1,64 @@
+{
+  "name": "snippets",
+  "commit": "d9f34db68e75eed60af2f72b69507d90df7cac79",
+  "date": "2026-12-27",
+  "status": "complete",
+  "problems": [],
+  "code_files": 4,
+  "code_lines": 186,
+  "seconds": 54.4,
+  "calls": 7,
+  "tokens": 22952,
+  "models": {
+    "architect": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "chat": {
+      "gpt-oss-120b": 2,
+      "gemini-3.5-flash-lite": 1
+    },
+    "embeddings": {
+      "gemini-embedding-2": 4
+    },
+    "explainer": {
+      "nemotron-3.5-super-vl-120b-a12b": 2
+    },
+    "file_notes": {
+      "gemini-3.5-flash-lite": 1
+    },
+    "reviewer": {
+      "nemotron-3.5-super-vl-120b-a12b": 2
+    },
+    "summary": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    }
+  },
+  "findings": [],
+  "answers": [
+    {
+      "question": "How long can a snippet stay online?",
+      "answered": true,
+      "cited": [
+        "snippets/api.py"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "How is the key that deletes a snippet stored?",
+      "answered": true,
+      "cited": [
+        "snippets/store.py"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "What protects a visitor from scripts inside a snippet?",
+      "answered": true,
+      "cited": [
+        "snippets/api.py",
+        "snippets/page.py"
+      ],
+      "model": "flash_lite"
+    }
+  ]
+}
