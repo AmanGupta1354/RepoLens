@@ -16,6 +16,10 @@ def check_citations(answer: str, shown: list[Chunk]) -> tuple[str, list[dict]]:
     """Replace real citations with ⟦1⟧, ⟦2⟧... and remove invented ones. Returns (text, citations)."""
     citations: list[dict] = []
     answer = re.sub(r"[\u27e6\u27e7]", "", answer).replace("\u3010", "[").replace("\u3011", "]")
+    for chunk in shown:  # models often copy the whole header, [app.py (main):3-9] or only [app.py (main)]
+        header = f"{chunk.path} ({chunk.symbol})"
+        answer = answer.replace(f"[{header}]", f"[{chunk.path}:{chunk.start}-{chunk.end}]")
+        answer = answer.replace(f"{header}:", f"{chunk.path}:")
 
     def replace(match: re.Match) -> str:
         markers, path, is_citation = [], None, False
