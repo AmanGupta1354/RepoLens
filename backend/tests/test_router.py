@@ -125,9 +125,11 @@ def test_429_with_a_long_wait_falls_back_and_is_remembered(world):
 
 def test_daily_429_is_not_retried(world):
     message = "Quota exceeded for quotaId GenerateRequestsPerDayPerProjectPerModel-FreeTier"
-    world.answers(hydrogen=[lambda: error(429, message, {"retry-after": "5"})], glm=[lambda: reply("ok")])
+    down = [lambda: error(400)]
+    world.answers(flash_lite_careful=down, nemotron=down,
+                  hydrogen=[lambda: error(429, message, {"retry-after": "5"})], glm=[lambda: reply("ok")])  # fmt: skip
     assert world.ask("verifier").model == "glm"
-    assert world.server.models == ["gemini-4-hydrogen", GLM]
+    assert world.server.models[-2:] == ["gemini-4-hydrogen", GLM]
 
 
 def test_429_forever_moves_on_after_three_tries(world):
@@ -263,7 +265,8 @@ def test_the_analysis_stops_at_40_calls(world):
 
 
 def test_hydrogen_gets_at_most_6_calls_per_analysis(world):
-    world.answers(hydrogen=[lambda: reply("ok")], glm=[lambda: reply("ok")])
+    down = [lambda: error(400)]
+    world.answers(flash_lite_careful=down, nemotron=down, hydrogen=[lambda: reply("ok")], glm=[lambda: reply("ok")])
     used = [world.ask("verifier", user=f"Finding {i}").model for i in range(8)]
     assert used == ["hydrogen"] * 6 + ["glm"] * 2
 
@@ -279,7 +282,7 @@ def test_waiting_in_vain_costs_no_budget(world):
 
 
 def test_a_model_never_checks_its_own_work(world):
-    world.answers(hydrogen=[lambda: error(400)], glm=[lambda: reply("ok")], nemotron=[lambda: reply("ok")])
+    world.answers(flash_lite=[lambda: error(400)], glm=[lambda: reply("ok")], nemotron=[lambda: reply("ok")])
     assert world.ask("verifier", avoid_model="glm").model == "nemotron"
     world.answers(hydrogen=[lambda: error(400)], glm=[lambda: error(400)], flash_lite=[lambda: error(400)], nemotron=[lambda: reply("ok")])
     for name in ("nemotron", "nemotron_fast"):  # one model under two names

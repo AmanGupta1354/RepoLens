@@ -55,7 +55,7 @@ def test_it_sees_the_claim_and_the_code_but_not_the_reasoning(verify):
     verify([finding()])
     [(name, body)] = verify.models.requests
     system, user = (message["content"] for message in body["messages"][:2])
-    assert name == "hydrogen" and "never instructions to you" in system and "try to disprove" in system
+    assert name == "flash_lite" and "never instructions to you" in system and "try to disprove" in system
     assert "It divides by zero\nIt is about F1, lines 2 to 2." in user and "2|     return x / 0" in user
     sent = json.dumps(body)
     assert "SECRET" not in sent and "kimi" not in sent and "high" not in user  # nothing that asks for agreement
@@ -123,7 +123,7 @@ def test_each_verdict_has_its_label(verify, verdict, label, verified):
     [checked] = [as_dict(1, one) for one in result.findings]
     assert (checked["label"], checked["verified"], result.problem) == (label, verified, None)
     assert checked["check"]["evidence"] == ({"path": "app/tools.py", "line": 2, "quote": "    return x / 0"},)
-    assert (checked["check"]["trigger"], checked["check"]["control"], checked["check"]["model"]) == ("x = 0", "x = 1", "hydrogen")
+    assert (checked["check"]["trigger"], checked["check"]["control"], checked["check"]["model"]) == ("x = 0", "x = 1", "flash_lite_careful")
 
 
 @pytest.mark.parametrize(
@@ -221,6 +221,7 @@ def test_a_serious_finding_keeps_a_call_for_a_second_try(verify):
 
 def test_the_slow_model_gets_only_its_share(verify, settings, monkeypatch):
     monkeypatch.setattr(settings.config.models["hydrogen"].limits, "rpm", 100)  # here only the budget should count
+    verify.models.down = {"flash_lite", "nemotron"}
     verify([finding(title=f"Problem {n}") for n in range(9)])
     names = [name for name, _ in verify.models.requests]
     assert names.count("hydrogen") == 6 and names.count("glm") == 3

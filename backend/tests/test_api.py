@@ -255,7 +255,7 @@ def test_a_second_model_can_reject_a_finding(client, models):
     _, body = analyse(client)
     labels = {finding["label"]: finding["check"] for finding in body["review"]["findings"]}
     assert set(labels) == {"REJECTED", "DESIGN NOTE"} and body["status"] == "complete"
-    assert (labels["REJECTED"]["reason"], labels["REJECTED"]["model"]) == ("With 0 it fails.", "hydrogen")
+    assert (labels["REJECTED"]["reason"], labels["REJECTED"]["model"]) == ("With 0 it fails.", "flash_lite_careful")
     assert detail(body, "verify") == "1 of 1 finding checked by a second model, 1 rejected"
 
 
