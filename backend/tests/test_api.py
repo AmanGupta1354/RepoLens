@@ -7,7 +7,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from fakes import FakeModels
+from fakes import FakeModels, verdict_on
 from repolens.db import Database
 from repolens.ingest import git_fetch
 from repolens.ingest.git_fetch import IngestError, SourceFile
@@ -193,6 +193,7 @@ def test_without_ai_models_the_files_still_work_and_the_result_is_partial(client
     assert stages(body) == {
         "download": "done", "secrets": "done", "parse": "done", "map": "done", "index": "done", "scan": "done",
         "vectors": "failed", "notes": "failed", "summary": "failed", "architecture": "failed", "review": "failed",
+        "verify": "done",  # there was nothing to check
     }  # fmt: skip
     assert client.get(f"/api/analyses/{analysis_id}/files/app/main.py").status_code == 200
     # gpt_oss still answers, and word search is enough to find the code.
@@ -216,7 +217,7 @@ def test_when_the_call_budget_runs_out_the_result_is_partial(client, monkeypatch
     monkeypatch.setattr(client.app.state.jobs.config.budget, "max_calls", 1)
     _, body = analyse(client)
     assert (body["status"], stages(body)["notes"], stages(body)["summary"]) == ("partial", "done", "failed")
-    assert "limit of 1 model calls" in body["stages"][-1]["detail"]
+    assert "limit of 1 model calls" in detail(body, "review")
 
 
 def problem(**changes):
@@ -243,9 +244,28 @@ def test_a_finding_needs_the_exact_text_of_its_lines(client, models):
     _, body = analyse(client)
     [finding] = body["review"]["findings"]
     assert (finding["path"], finding["start"], finding["quote"]) == ("app/tools.py", 2, "    return x + 1")
-    assert (finding["label"], finding["verified"], finding["model"]) == ("LIKELY", False, "kimi")
+    assert (finding["label"], finding["verified"], finding["model"]) == ("LIKELY", True, "kimi")
     assert set(body["review"]["reviewed"]) == {"app/main.py", "app/tools.py"} and not body["review"]["not_reviewed"]
     assert body["status"] == "complete" and "Dropped 4" in detail(body, "review")  # two in each of the two passes
+
+
+def test_a_second_model_can_reject_a_finding(client, models):
+    models.review = answer_about("app/tools.py", problem(quote=["2|     return x + 1"]), problem(quote=["1| def add(x):"], kind="design"))
+    models.verify = lambda user: json.dumps(verdict_on(user, "wrong"))
+    _, body = analyse(client)
+    labels = {finding["label"]: finding["check"] for finding in body["review"]["findings"]}
+    assert set(labels) == {"REJECTED", "DESIGN NOTE"} and body["status"] == "complete"
+    assert (labels["REJECTED"]["reason"], labels["REJECTED"]["model"]) == ("With 0 it fails.", "hydrogen")
+    assert detail(body, "verify") == "1 of 1 finding checked by a second model, 1 rejected"
+
+
+def test_without_a_second_model_findings_stay_not_verified(client, models):
+    models.review = answer_about("app/tools.py", problem(quote=["2|     return x + 1"]))
+    models.verify = lambda user: "not json"
+    _, body = analyse(client)
+    [finding] = body["review"]["findings"]
+    assert (finding["label"], finding["verified"], finding["check"]["reason"]) == ("LIKELY", False, "no other model answered")
+    assert (body["status"], stages(body)["review"], stages(body)["verify"]) == ("partial", "done", "failed")
 
 
 def test_missing_scanners_are_named_but_do_not_make_the_result_partial(client):

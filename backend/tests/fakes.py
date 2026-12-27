@@ -15,11 +15,25 @@ def vector_for(text):
     return [1.0 + text.count("password"), 1.0 + text.count("invoice"), 1.0 + text.count("weather")]
 
 
+def verdict_on(user, verdict="holds", **changes):
+    """An answer of the verifier that cites the first line it was asked about."""
+    number = re.search(r"It is about F1, lines (\d+) to", user)[1]
+    line = re.search(rf"^{number}\| .*$", user, re.M)[0]
+    answer = {
+        "reason": "With 0 it fails.", "evidence": [{"file": "F1", "line": line}],
+        "trigger": "x = 0", "control": "x = 1", "verdict": verdict,
+    }  # fmt: skip
+    return answer | changes
+
+
 class FakeModels:
-    """Set .notes, .summary, .architecture, .review or .chat to change an answer. An httpx.Response is sent as it is."""
+    """Set .notes, .summary, .architecture, .review, .verify or .chat to change an answer. An httpx.Response is sent as it is."""
 
     def __init__(self, settings):
-        self.names = {model.id: name for name, model in settings.config.models.items()}
+        self.ids, self.names = {}, {}
+        for name, model in settings.config.models.items():
+            self.ids[name] = model.id
+            self.names.setdefault(model.id, name)  # one model can have a second name with other settings
         self.requests, self.lock = [], threading.Lock()
         self.down: set[str] = set()  # names of models that answer with an error
         self.notes = lambda user: json.dumps(
@@ -43,6 +57,7 @@ class FakeModels:
             }
         )
         self.review = lambda user: '{"findings": []}'
+        self.verify = lambda user: json.dumps(verdict_on(user))
         self.chat = lambda user: "It adds one [app/tools.py:1-2]."
 
     def client(self):
@@ -53,7 +68,7 @@ class FakeModels:
         name = self.names[body["model"]]
         with self.lock:
             self.requests.append((name, body))
-        if name in self.down:
+        if body["model"] in {self.ids[one] for one in self.down}:
             return httpx.Response(400, json={"error": {"message": "DEGRADED"}})
         if "input" in body:
             data = [{"object": "embedding", "index": i, "embedding": vector_for(t)} for i, t in enumerate(body["input"])]
@@ -64,6 +79,7 @@ class FakeModels:
         kinds = {
             "what each one is for": "notes", "overview of a code": "summary",
             "architecture diagram": "architecture", "find real defects": "review",
+            "try to disprove": "verify",
         }  # fmt: skip
         kind = next((kind for words, kind in kinds.items() if words in system), "chat")
         answer = getattr(self, kind)(user)

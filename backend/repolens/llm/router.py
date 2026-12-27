@@ -54,7 +54,7 @@ class LlmRequest:
     schema: type[BaseModel] | None = None  # set this to get checked JSON back
     max_output_tokens: int = 1000
     max_wait: float = 60.0  # how long to queue for a free slot before trying the next model
-    avoid_model: str | None = None  # used last: the verifier should not be the model that wrote the finding
+    avoid_model: str | None = None  # never asked: a model must not check its own finding
 
 
 @dataclass(frozen=True)
@@ -117,8 +117,10 @@ class LlmRouter:
         raise AllModelsFailed(request.role, reasons)
 
     def candidates(self, request: LlmRequest) -> list[str]:
-        names = self.settings.config.roles[request.role]
-        return sorted(names, key=lambda name: name == request.avoid_model)  # sorting keeps the order otherwise
+        config = self.settings.config
+        avoided = config.models[request.avoid_model].id if request.avoid_model else None
+        # Two names can stand for one model with different settings, so compare the real IDs.
+        return [name for name in config.roles[request.role] if config.models[name].id != avoided]
 
     def cache_key(self, name: str, request: LlmRequest, messages: Messages) -> str:
         model = self.settings.config.models[name]

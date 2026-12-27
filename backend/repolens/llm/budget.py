@@ -48,6 +48,10 @@ class Budget:
     def calls(self) -> int:
         return self.used.total()
 
+    @property
+    def left(self) -> int:
+        return self.max_calls - self.calls
+
     def take(self, model: str) -> bool:
         """Pay for one request. Returns False if only this model's share is used up."""
         with self.lock:

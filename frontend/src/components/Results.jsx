@@ -143,7 +143,14 @@ export default function Results({ analysisId, onRestart, onRetry }) {
                 )}
               </div>
               <div {...panel('review')} className="min-h-0 flex-1 overflow-y-auto">
-                <Review review={analysis.review} stage={stage('review')} running={running} open={open} onOpen={setOpen} />
+                <Review
+                  review={analysis.review}
+                  stage={stage('review')}
+                  checkStage={stage('verify')}
+                  running={running}
+                  open={open}
+                  onOpen={setOpen}
+                />
               </div>
               <div {...panel('chat')} className={tab === 'chat' ? 'flex min-h-0 flex-1 flex-col' : ''}>
                 {chatReady ? (

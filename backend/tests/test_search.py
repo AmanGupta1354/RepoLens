@@ -231,7 +231,7 @@ def test_every_text_counts_against_the_gemini_limit(settings, tmp_path):
     list(library.router.embed_documents(documents, Budget(100, clock=library.clock)))
     assert sum(library.clock.waits) >= 59  # 100 texts a minute, so the last 50 had to wait
     day = library.router.limiter.day("gemini_embed")
-    assert library.db.usage(day, "model:gemini_embed")[0] == 150
+    assert library.db.usage(day, "model:gemini-embedding-2")[0] == 150
 
 
 def test_vectors_stay_with_their_own_text(library):

@@ -20,7 +20,7 @@ RepoLens is being built in phases.
 | 3 | Search, summary and chat | Done |
 | 4 | Architecture diagram | Done |
 | 5 | Scanners, code review and evidence checks | Done |
-| 6 | Independent verifier | Planned |
+| 6 | A second model that tries to disprove each finding | Done |
 | 7 | Detailed explanation, page index and a question bar on every page | Planned |
 | 8 | Interface polish and Markdown export | Planned |
 | 9 | Evaluation | Planned |
@@ -104,7 +104,7 @@ Open http://localhost:5173. Press Ctrl+C to stop.
 
 ## What it does today
 
-Steps 1 to 5 and the scanners use no AI models. Without any keys you still get the file tree, the ranking and the scanner
+Steps 1 to 5 and the scanners in step 8 use no AI models. Without any keys you still get the file tree, the ranking and the scanner
 reports.
 
 1. **Download.** Accepts only `https://github.com/owner/repo`. Files are read straight from Git's storage and never
@@ -125,7 +125,9 @@ reports.
    diagram itself. Select a box or an arrow to open the code behind it.
 8. **Review.** Ruff, Bandit and Semgrep scan copies of the files. Then a model reads the most important files in groups of
    linked files, looking for wrong behaviour and for security problems.
-9. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
+9. **Second check.** Another model gets each finding and the code around it, including the functions that call it, and tries
+   to disprove it. It never sees the first model's explanation, because that would lead it to agree.
+10. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
    added. The model sees only those excerpts.
 
 Tabs open as soon as their part is ready, so you can read files and chat while the overview and the diagram are being
@@ -144,8 +146,17 @@ The same commit is not analysed twice. Results are stored in `data/` on your com
 - Every review finding quotes lines of code. RepoLens compares each quoted line with the file, and drops the finding if one
   character differs or the line number is wrong.
 - This proves that the place exists, not that the statement about it is right. Read the lines before relying on it.
-- Review findings are marked "not verified yet". They come from reading the code, not from running it, and **many of them
-  can be wrong**. Phase 6 adds a second model that checks each one.
+- Review findings come from reading the code, not from running it. The second model sorts them:
+
+  | Shown as | Meaning |
+  |---|---|
+  | Likely problems | The second model followed an input through the code and could not disprove the finding |
+  | Not verified | It could not decide, or no second model was available |
+  | Design notes | A judgement, so there is nothing to disprove |
+  | Rejected | The second model disproved it. Hidden at first, with the reason |
+
+- The second model must also point at real lines, or its answer does not count. A model never checks its own finding.
+- **Two models can agree and both be wrong.** "Likely" is not proof.
 
 ### How repository text is handled
 
@@ -184,11 +195,15 @@ python scripts/try_router.py
   `[hidden secret]` in the review and the chat.
 - The review covers up to seven groups of files, about 80,000 tokens, most important first. The page lists the files that were
   not read. Tests are not reviewed.
+- The second check is not reliable enough to trust blindly. In a test with 42 findings labelled by hand, it rejected about 7 in 10
+  false alarms and accepted 4 or 5 of the 26. It kept 14 of 16 real bugs, and in one round it rejected a real one. Most of
+  those bugs were planted, so expect worse on real code.
+- On larger repositories the 40 calls can run out before every finding is checked. The rest is marked as not verified.
 - Routes defined by file location, such as in Next.js, are not detected.
 - With Gemini embeddings, only the 300 most important pieces are searchable by meaning, to save daily quota. Word search
   covers everything.
 - Free models can be slow or unavailable. When the first-choice models do not respond, the
-  overview, the diagram and the review take a few minutes.
+  overview, the diagram, the review and the second check take a few minutes.
 
 ## Tests
 

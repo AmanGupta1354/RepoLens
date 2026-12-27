@@ -47,6 +47,16 @@ def test_requests_per_minute(limiter, clock):
     assert clock.waits == [60]
 
 
+def test_one_model_under_two_names_has_one_limit(limiter, clock, settings, db):
+    for number in range(15):  # Google allows 15 a minute for the model, whatever we call it
+        limiter.reserve(("flash_lite", "flash_lite_careful")[number % 2], 100, max_wait=60)
+    assert clock.waits == [] and db.usage(limiter.day("flash_lite"), "model:gemini-3.5-flash-lite")[0] == 15
+    limiter.reserve("flash_lite_careful", 100, max_wait=60)
+    assert clock.waits == [60]
+    names = [settings.config.models[name] for name in ("flash_lite", "flash_lite_careful")]
+    assert names[0].id == names[1].id and names[0].limits == names[1].limits
+
+
 def test_gives_up_when_the_wait_is_too_long(limiter):
     for _ in range(5):
         limiter.reserve("hydrogen", 100, max_wait=60)
@@ -66,7 +76,7 @@ def test_real_token_counts_replace_the_estimate(limiter, db):
     sent = limiter.reserve("gpt_oss", 7000, max_wait=0)
     limiter.settle(sent, 1000)
     limiter.reserve("gpt_oss", 6000, max_wait=0)  # fits only because the first one was corrected
-    assert db.usage(limiter.day("gpt_oss"), "model:gpt_oss") == (2, 7000)
+    assert db.usage(limiter.day("gpt_oss"), "model:openai/gpt-oss-120b") == (2, 7000)
 
 
 def test_a_request_that_can_never_fit_is_refused_at_once(limiter):

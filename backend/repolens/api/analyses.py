@@ -21,7 +21,7 @@ from repolens.settings import ROOT
 
 router = APIRouter(prefix="/api/analyses")
 
-PIPELINE_VERSION = "5"  # raise this when the analysis changes, so old results are not reused
+PIPELINE_VERSION = "6"  # raise this when the analysis changes, so old results are not reused
 POLL_SECONDS = 0.3
 KEEP_ALIVE_SECONDS = 15
 

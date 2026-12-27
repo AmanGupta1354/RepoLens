@@ -12,6 +12,7 @@ export const LABELS = {
   architecture: 'Draw the architecture',
   scan: 'Run the code scanners',
   review: 'Review the main files',
+  verify: 'Try to disprove each finding',
 }
 const ICONS = {
   waiting: <Circle size={16} className="text-line-dark" />,

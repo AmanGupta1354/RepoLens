@@ -48,10 +48,13 @@ class RateLimiter:
         self.blocked_until: dict[str, float] = {}
 
     def scopes(self, model_name: str) -> list[tuple[str, Limits]]:
-        """A request counts against its model and against its provider."""
+        """A request counts against its model and against its provider.
+
+        Two names can stand for one model with different settings. They share its limits, so count by the real ID.
+        """
         model = self.config.models[model_name]
         provider = self.config.providers[model.provider]
-        return [(f"model:{model_name}", model.limits), (f"provider:{model.provider}", provider.limits)]
+        return [(f"model:{model.id}", model.limits), (f"provider:{model.provider}", provider.limits)]
 
     def day(self, model_name: str) -> str:
         provider = self.config.providers[self.config.models[model_name].provider]

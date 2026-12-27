@@ -1,7 +1,7 @@
 """The analysis pipeline as a LangGraph graph. Each node calls plain functions from other modules.
 
-download -> secrets -> parse -> map -> index -+-> vectors --------------------------------+-> end
-                                              +-> notes -+-> summary ------+-> review ----+
+download -> secrets -> parse -> map -> index -+-> vectors ---------------------------------------+-> end
+                                              +-> notes -+-> summary ------+-> review -> verify -+
                                                          +-> architecture -+
                                                          +-> scan ---------+
 
@@ -12,6 +12,7 @@ The review comes last: by then the router knows which models are down, and waste
 
 import json
 import logging
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TypedDict
@@ -28,11 +29,12 @@ from repolens.parsing.model import FileFacts
 from repolens.parsing.parse import parse_file
 from repolens.parsing.repo_map import assign_file_ids, build_repo_map
 from repolens.pipeline.save import save_facts, save_files, save_graph, save_notes
-from repolens.review.finding import Finding
-from repolens.review.result import describe_review
+from repolens.review.finding import NOT_CHECKED, UNSURE, Finding
+from repolens.review.result import combine, describe_review
 from repolens.review.reviewer import Review, review_code
 from repolens.review.scanners import ScannerReport, count, run_scanners
 from repolens.review.secrets import hide_secrets
+from repolens.review.verifier import verify_findings, why_not_checked
 from repolens.search.chunks import Chunk
 from repolens.search.index import index_meaning, index_words
 from repolens.search.vectors import VectorStore
@@ -43,9 +45,10 @@ log = logging.getLogger("repolens")
 
 STAGES = [
     "download", "secrets", "parse", "map", "index", "vectors", "notes", "summary", "architecture", "scan", "review",
+    "verify",
 ]  # fmt: skip
 # If one of these fails, the rest is still useful. Hiding secrets is not optional: nothing may continue without it.
-OPTIONAL = {"vectors", "notes", "summary", "architecture", "scan", "review"}
+OPTIONAL = {"vectors", "notes", "summary", "architecture", "scan", "review", "verify"}
 MAP_TOKENS = 8000
 
 
@@ -66,6 +69,8 @@ class State(TypedDict, total=False):
     secrets: list[Finding]
     scanned: list[Finding]
     scanners: list[ScannerReport]
+    review: Review
+    findings: list[Finding]  # from the review and the scanners together
 
 
 @dataclass
@@ -182,13 +187,16 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
             detail += f". Left out {without_box} to files that are not on the diagram"
         return Outcome(detail)
 
+    def save_review(state: State, findings: list[Finding], scanners: list[ScannerReport], review: Review) -> None:
+        db.save_artifact(state["analysis_id"], "review", json.dumps(describe_review(findings, scanners, review)))
+
     def run_scan(state: State) -> Outcome:
         code = {path: text for path, text in state["texts"].items() if not is_test(path)}
         findings, reports = run_scanners(code)
         scanned, scanners = [*state["secrets"], *findings], [*state["scanners"], *reports]
         # Shown until the review is ready, and kept if the review fails.
-        result = describe_review(scanned, scanners, Review(not_reviewed=list(state["facts"])), state["texts"])
-        db.save_artifact(state["analysis_id"], "review", json.dumps(result))
+        nothing_read = Review(not_reviewed=list(state["facts"]))
+        save_review(state, combine(nothing_read, scanned, state["texts"]), scanners, nothing_read)
         detail = ". ".join(f"{report.name}: {report.detail}" for report in reports)
         failed = any(report.status == "failed" for report in reports)
         return Outcome(detail, {"scanned": scanned, "scanners": scanners}, "partial" if failed else "done")
@@ -196,14 +204,35 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
     def run_review(state: State) -> Outcome:
         ids, scanned, texts = assign_file_ids(state["ranked"]), state.get("scanned", state["secrets"]), state["texts"]
         review = review_code(router, state["budget"], ids, state["facts"], state["edges"], texts, scanned)
-        result = describe_review(scanned, state["scanners"], review, texts)
-        db.save_artifact(state["analysis_id"], "review", json.dumps(result))
+        findings = combine(review, scanned, texts)
+        save_review(state, findings, state["scanners"], review)
+        update = {"review": review, "findings": findings}
         read = len(review.reviewed) + len(review.partly_reviewed)
         detail = f"{count(len(review.findings), 'problem')} reported in {count(read, 'file')}"
         if review.dropped:
             detail += f". Dropped {review.dropped.total()} without exact evidence"
         if review.problem:
-            return Outcome(f"{detail}. {review.problem}", status="partial" if read else "failed")
+            return Outcome(f"{detail}. {review.problem}", update, "partial" if read else "failed")
+        return Outcome(detail, update)
+
+    def run_verify(state: State) -> Outcome:
+        if "findings" not in state:
+            return Outcome("There is nothing to check, because the review did not finish", status="failed")
+        wanted = sum(why_not_checked(finding) is None for finding in state["findings"])
+        if not wanted:
+            return Outcome("There was nothing to check")
+        result = verify_findings(
+            router, state["budget"], state["findings"], state["facts"], state["edges"], state["texts"]
+        )
+        save_review(state, result.findings, state["scanners"], state["review"])
+        verdicts = Counter(finding.check.verdict for finding in result.findings if finding.check)
+        checked = verdicts.total() - verdicts[NOT_CHECKED]
+        rejected = sum(finding.label == "REJECTED" for finding in result.findings)
+        detail = f"{checked} of {count(wanted, 'finding')} checked by a second model, {rejected} rejected"
+        if verdicts[UNSURE]:
+            detail += f", {verdicts[UNSURE]} undecided"
+        if result.problem:
+            return Outcome(f"{detail}. {result.problem}", status="partial" if checked else "failed")
         return Outcome(detail)
 
     explain = StateGraph(State)
@@ -217,7 +246,9 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
     explain.add_node("review", stage("review", run_review))
     explain.add_edge("notes", "scan")  # not beside the notes: the summary would then wait for a slow scan
     explain.add_edge(["summary", "architecture", "scan"], "review")
-    explain.add_edge("review", END)
+    explain.add_node("verify", stage("verify", run_verify))
+    explain.add_edge("review", "verify")
+    explain.add_edge("verify", END)
 
     graph = StateGraph(State)
     graph.add_node("download", stage("download", run_download))

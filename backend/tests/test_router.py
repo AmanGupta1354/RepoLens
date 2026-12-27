@@ -278,9 +278,14 @@ def test_waiting_in_vain_costs_no_budget(world):
 # --- choosing models ---
 
 
-def test_the_model_to_avoid_goes_last(world):
+def test_a_model_never_checks_its_own_work(world):
     world.answers(hydrogen=[lambda: error(400)], glm=[lambda: reply("ok")], nemotron=[lambda: reply("ok")])
     assert world.ask("verifier", avoid_model="glm").model == "nemotron"
+    world.answers(hydrogen=[lambda: error(400)], glm=[lambda: error(400)], flash_lite=[lambda: error(400)], nemotron=[lambda: reply("ok")])
+    for name in ("nemotron", "nemotron_fast"):  # one model under two names
+        with pytest.raises(AllModelsFailed) as failure:
+            world.ask("verifier", avoid_model=name, prompt_version=name)
+        assert not any("nemotron" in reason for reason in failure.value.reasons)
 
 
 def test_providers_without_a_key_are_skipped(make_settings, tmp_path):

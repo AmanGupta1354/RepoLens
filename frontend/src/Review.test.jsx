@@ -16,15 +16,21 @@ const review = (extra = {}) => ({
   ],
   ...extra,
 })
-const stage = (status, detail = '') => ({ name: 'review', status, detail })
-const show = (props) => render(<Review review={review()} stage={stage('done')} running={false} open={null} onOpen={() => {}} {...props} />)
+const stage = (status, detail = '', name = 'review') => ({ name, status, detail })
+const checkStage = (status, detail) => stage(status, detail, 'verify')
+const check = (verdict, extra = {}) => ({
+  verdict, reason: 'With 0 it divides by zero.', evidence: [{ path: 'app/tools.py', line: 8, quote: '' }, { path: 'app/main.py', line: 3, quote: '' }],
+  trigger: 'x = 0', control: 'x = 1', model: 'hydrogen', ...extra,
+})
+const section = (name) => within(screen.getByRole('heading', { name }).closest('section'))
+const show = (props) => render(<Review review={review()} stage={stage('done')} checkStage={checkStage('done')} running={false} open={null} onOpen={() => {}} {...props} />)
 afterEach(cleanup)
 
 test('a finding shows its lines, says that it is not verified, and opens the code', () => {
   const onOpen = vi.fn()
   show({ onOpen })
   expect(screen.getByText(/come from reading the code, not from running it/)).toBeTruthy()
-  expect(screen.getByText(/Not verified yet/)).toBeTruthy()
+  expect(section('Not verified (1)').getByText('Problem R1')).toBeTruthy()
   const item = screen.getByRole('heading', { name: 'Problem R1' }).closest('li')
   expect(within(item).getByText('High')).toBeTruthy()
   expect(within(item).getByLabelText('The code this is about').textContent).toBe('7def half(x):8    return x / 0')
@@ -37,10 +43,56 @@ test('shared indentation is not shown, but the shape of the code stays', () => {
   expect(screen.getByLabelText('The code this is about').textContent).toBe('7if a:89    b()')
 })
 
-test('design notes are apart from likely problems', () => {
+test('a checked finding shows the second opinion without calling it a proof', () => {
+  const onOpen = vi.fn()
+  show({ onOpen, review: review({ findings: [finding('R1', { verified: true, check: check('holds') }), finding('R2')] }) })
+  const likely = section('Likely problems (1)')
+  expect(likely.getByText(/tried to disprove these and could not. Both can still be wrong/)).toBeTruthy()
+  expect(likely.getByRole('heading', { name: 'A second model could not disprove this' })).toBeTruthy()
+  expect(likely.getByText('Should go wrong:').parentElement.textContent).toBe('Should go wrong: x = 0')
+  expect(likely.getByText('Should work:').parentElement.textContent).toBe('Should work: x = 1')
+  expect(likely.getByText(/not by running the code. Checked by hydrogen/)).toBeTruthy()
+  expect(section('Not verified (1)').getByText('Problem R2')).toBeTruthy()
+  expect(likely.queryByRole('button', { name: 'Open app/tools.py, line 8' })).toBeNull() // already in the quote above
+  fireEvent.click(likely.getByRole('button', { name: 'Open app/main.py, line 3' }))
+  expect(onOpen).toHaveBeenCalledWith({ path: 'app/main.py', start: 3, end: 3 })
+  expect(document.body.textContent).not.toMatch(/confirmed problem|proven/i)
+})
+
+test('rejected findings are hidden at first and keep their reason', () => {
+  show({ review: review({ findings: [finding('R1', { label: 'REJECTED', check: check('wrong') })] }) })
+  expect(screen.queryByRole('heading', { name: /Likely problems|Not verified/ })).toBeNull()
+  expect(screen.getByText('No problem is left.')).toBeTruthy()
+  const rejected = section('Rejected (1)')
+  expect(rejected.getByText('Problem R1').closest('details').open).toBe(false)
+  expect(rejected.getByText('Why it was rejected')).toBeTruthy()
+  expect(rejected.getByText('With 0 it divides by zero.')).toBeTruthy()
+  expect(rejected.queryByText('Should go wrong:')).toBeNull()
+  expect(rejected.queryByText('Possible fix:')).toBeNull() // there is nothing to fix
+})
+
+test('undecided and unchecked findings say why they are not verified', () => {
+  const none = check('not checked', { reason: 'no other model answered', evidence: [] })
+  show({ review: review({ findings: [finding('R1', { check: check('unsure') }), finding('R2', { check: none })] }) })
+  const list = section('Not verified (2)')
+  expect(list.getByRole('heading', { name: 'A second model could not decide' })).toBeTruthy()
+  expect(list.getByText('Not checked by a second model: no other model answered.')).toBeTruthy()
+})
+
+test('says when the second check is running, partial or failed', () => {
+  show({ checkStage: checkStage('running'), running: true })
+  expect(screen.getByRole('status').textContent).toContain('trying to disprove each finding')
+  cleanup()
+  show({ checkStage: checkStage('partial', 'The limit was reached') })
+  expect(screen.getByRole('status').textContent).toBe('Some findings could not be checked by a second model.The limit was reached')
+  cleanup()
+  show({ checkStage: checkStage('failed', 'No model could answer') })
+  expect(screen.getByRole('status').textContent).toContain('No second model could check the findings.')
+})
+
+test('design notes are apart from problems', () => {
   show({ review: review({ findings: [finding('R1'), finding('R2', { label: 'DESIGN NOTE', kind: 'design', severity: 'low' })] }) })
-  const section = (name) => within(screen.getByRole('heading', { name }).closest('section'))
-  expect(section('Likely problems (1)').queryByText('Problem R2')).toBeNull()
+  expect(section('Not verified (1)').queryByText('Problem R2')).toBeNull()
   expect(section('Design notes (1)').getByText('Problem R2')).toBeTruthy()
 })
 
