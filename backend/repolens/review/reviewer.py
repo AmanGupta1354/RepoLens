@@ -1,4 +1,8 @@
-"""Asks a model to review the most important files, and keeps only findings with a real quote."""
+"""Asks a model to review the most important files, and keeps only findings with a real quote.
+
+A model that is only asked for problems skims the code. So it must first write down, for every function, what it
+should do and what its lines really do. We do not use that list: writing it makes the model read each function.
+"""
 
 import logging
 from collections import Counter
@@ -10,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from repolens.llm.budget import Budget, BudgetExhausted
 from repolens.llm.prompting import load_prompt, read_prompt_file, wrap_untrusted
-from repolens.llm.router import AllModelsFailed, LlmRequest, LlmRouter
+from repolens.llm.router import AllModelsFailed, LlmReply, LlmRequest, LlmRouter
 from repolens.parsing.graph import Edge
 from repolens.parsing.model import FileFacts
 from repolens.review.evidence import NoEvidence, check_quote, copy_lines
@@ -20,8 +24,9 @@ from repolens.summary.sources import find_path
 
 log = logging.getLogger("repolens.review")
 
-DEEP_GROUPS = 3  # these get one call for correctness and one for security, the others one call for both
-PARALLEL_CALLS = 5  # so that at most 10 calls take two rounds
+CALLS_FOR_CHECKS = 10  # the second look must leave these for the second model
+PARALLEL_CALLS = 5
+MAX_WAIT_SECONDS = 150  # better a later review than one by a weaker model
 
 
 class ProposedFinding(BaseModel):
@@ -40,8 +45,34 @@ class ProposedFinding(BaseModel):
     suggestion: str = ""
 
 
-class Findings(BaseModel):
+class Compared(BaseModel):
+    name: str
+    promise: str
+    does: str
+    same: bool
+
+
+class Tried(BaseModel):
+    name: str
+    example: str
+    should: str
+    gives: str
+    same: bool
+
+
+# The functions come first, because a model writes the fields in this order.
+class ComparedCode(BaseModel):
+    functions: list[Compared] = []
     findings: list[ProposedFinding]
+
+
+class TriedCode(BaseModel):
+    functions: list[Tried] = []
+    findings: list[ProposedFinding]
+
+
+# Two ways to read the same code. They find different problems.
+WAYS = {"review_compare": ComparedCode, "review_example": TriedCode}
 
 
 @dataclass
@@ -75,10 +106,10 @@ def to_finding(item: ProposedFinding, path: str, text: str, model: str) -> Findi
 
 
 def write_request(
-    group: list[Excerpt], passes: tuple[str, ...], ids: dict[str, str], outside: str, hits: Iterable[Finding]
+    group: list[Excerpt], way: str, ids: dict[str, str], outside: str, hits: Iterable[Finding]
 ) -> LlmRequest:
     prompt = load_prompt("review")
-    focus = [read_prompt_file(name) for name in passes]
+    number, how_to_read = read_prompt_file(way)
     code = "\n\n".join(
         f"=== {ids[e.path]} {e.path}{'' if e.complete else ' (beginning only)'} ===\n{e.text}" for e in group
     )
@@ -87,11 +118,10 @@ def write_request(
         f"Files to review:\n{wrap_untrusted(code)}\n\n"
         f"Functions they call in other files:\n{wrap_untrusted(outside or 'none')}\n\n"
         f"Scanner reports about these files:\n{wrap_untrusted(reports or 'none')}\n\n"
-        "Now report the real defects in these files."
+        "Now go through every function of these files, and then report what is wrong."
     )
-    version = "+".join([prompt.version, *(f"{name}-{number}" for name, (number, _) in zip(passes, focus))])
-    system = "\n\n".join([prompt.text, *(text for _, text in focus)])
-    return LlmRequest("reviewer", version, system, user, schema=Findings, max_output_tokens=4000)
+    version, system = f"{way}-{number}+{prompt.version}", f"{how_to_read}\n\n{prompt.text}"
+    return LlmRequest("reviewer", version, system, user, schema=WAYS[way], max_output_tokens=8000, max_wait=MAX_WAIT_SECONDS)
 
 
 def review_code(
@@ -106,28 +136,31 @@ def review_code(
     """ids must be in order of importance."""
     groups, left_out = make_groups(list(ids), edges, texts)
     starts = {(symbol.path, symbol.qualname): symbol.start for fact in facts.values() for symbol in fact.symbols}
-    jobs = []
-    for number, group in enumerate(groups):
-        both = ("review_correctness", "review_security")
-        single = [(name, "review_one_kind") for name in both]
-        for passes in single if number < DEEP_GROUPS else [both]:
-            inside = {excerpt.path for excerpt in group}
-            hits = [finding for finding in scanned if finding.path in inside]
-            jobs.append((group, write_request(group, passes, ids, describe_outside(group, edges, starts, texts), hits)))
-
     review = Review(not_reviewed=left_out)
     seen: dict[str, bool] = {}  # path -> the model saw all of it
-    with ThreadPoolExecutor(PARALLEL_CALLS) as pool:
-        for group, answer in [(group, pool.submit(router.ask, request, budget)) for group, request in jobs]:
-            try:
-                reply = answer.result()
-            except (AllModelsFailed, BudgetExhausted) as error:
-                review.problem = str(error)
-                continue
-            seen |= {excerpt.path: excerpt.complete for excerpt in group}
-            paths = {ids[excerpt.path]: excerpt.path for excerpt in group}
-            for item in reply.data.findings:
-                keep_or_drop(review, item, find_path(item.file, paths), reply.model, texts)
+
+    def ask(way: str, group: list[Excerpt]) -> LlmReply:
+        inside = {excerpt.path for excerpt in group}
+        hits = [finding for finding in scanned if finding.path in inside]
+        outside = describe_outside(group, edges, starts, texts)
+        return router.ask(write_request(group, way, ids, outside, hits), budget)
+
+    def read(way: str, some: list[list[Excerpt]]) -> None:
+        with ThreadPoolExecutor(PARALLEL_CALLS) as pool:
+            for group, answer in [(group, pool.submit(ask, way, group)) for group in some]:
+                try:
+                    reply = answer.result()
+                except (AllModelsFailed, BudgetExhausted) as error:
+                    review.problem = str(error)
+                    continue
+                seen.update({excerpt.path: excerpt.complete for excerpt in group})
+                paths = {ids[excerpt.path]: excerpt.path for excerpt in group}
+                for item in reply.data.findings:
+                    keep_or_drop(review, item, find_path(item.file, paths), reply.model, texts)
+
+    # Everything is read once. Then the most important groups get a second look, if enough calls are left.
+    read("review_compare", groups)
+    read("review_example", groups[: max(0, budget.left - CALLS_FOR_CHECKS)])
     review.reviewed = [path for path in ids if seen.get(path) is True]
     review.partly_reviewed = [path for path in ids if seen.get(path) is False]
     review.not_reviewed += [e.path for group in groups for e in group if e.path not in seen]

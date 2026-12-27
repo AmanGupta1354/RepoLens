@@ -81,6 +81,17 @@ def test_an_answer_without_a_real_source_is_not_shown(room, answer):
     assert (result["answered"], result["answer"], result["citations"]) == (False, chat.NOT_FOUND, [])
 
 
+def test_an_answer_may_mention_a_name_with_not_found_in_it(room):
+    result = room.ask("What happens without a user?", "It returns `HTTP_404_NOT_FOUND` [src/app.py:10-12].")
+    assert (result["answered"], result["answer"]) == (True, "It returns `HTTP_404_NOT_FOUND` ⟦1⟧.")
+
+
+def test_a_shortened_path_that_fits_two_files_is_no_source():
+    shown = [Chunk(f"{folder}/util.py", "", "text", 1, 2, "a\nb") for folder in ("app", "web")]
+    assert check_citations("Here [util.py:1].", shown) == ("Here.", [])
+    assert check_citations("Here [web/util.py:1].", shown)[1] == [{"path": "web/util.py", "start": 1, "end": 1}]
+
+
 def test_nothing_found_means_no_model_call(room):
     room.retriever.chunks = []
     assert room.ask("Anything?")["answered"] is False and room.models.requests == []

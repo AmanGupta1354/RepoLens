@@ -196,7 +196,7 @@ def models_of(result: Result, role: str) -> str:
 
 LIMITS = """## How to read this
 
-- Each repository was analysed once. The models do not answer the same way every time, so another run gives other numbers.
+- This page shows one run of each repository. The models do not answer the same way every time, so another run gives other numbers.
 - The numbers are small. With 15 planted bugs, one bug more or less changes recall by 7 points.
 - The test repositories are small and were written for this test, by the same people who built RepoLens. Bugs in real
   projects can be harder to see.

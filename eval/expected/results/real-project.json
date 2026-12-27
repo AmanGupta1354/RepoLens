@@ -4,13 +4,13 @@
   "date": "2026-12-27",
   "status": "partial",
   "problems": [
-    "verify: 10 of 13 findings checked by a second model, 6 rejected. The limit of 40 model calls was reached."
+    "vectors: No model could answer for role 'embeddings'. nemotron_embed: HTTP 400: Function id 'df5396b2-ecdb-45f0-9a79-d1cc9a18d769': DEGRADED function cannot be invoked; gemini_embed: HTTP 429: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, h; nomic_embed: disabled in config.yaml"
   ],
   "code_files": 100,
   "code_lines": 10162,
-  "seconds": 278.8,
-  "calls": 40,
-  "tokens": 426026,
+  "seconds": 325.5,
+  "calls": 39,
+  "tokens": 654373,
   "models": {
     "architect": {
       "nemotron-3.5-super-vl-120b-a12b": 1
@@ -19,23 +19,20 @@
       "gpt-oss-120b": 3,
       "gemini-3.5-flash-lite": 6
     },
-    "embeddings": {
-      "gemini-embedding-2": 21
-    },
     "explainer": {
       "nemotron-3.5-super-vl-120b-a12b": 3
     },
     "file_notes": {
-      "gemini-3.5-flash-lite": 6
+      "gemini-3.5-flash-lite": 8
     },
     "reviewer": {
-      "nemotron-3.5-super-vl-120b-a12b": 10
+      "gemini-3.5-flash-lite": 17
     },
     "summary": {
       "nemotron-3.5-super-vl-120b-a12b": 1
     },
     "verifier": {
-      "gemini-3.5-flash-lite": 11
+      "nemotron-3.5-super-vl-120b-a12b": 8
     }
   },
   "findings": [
@@ -45,200 +42,110 @@
       "verified": false,
       "kind": "bug",
       "severity": "high",
-      "path": "backend/app/core/guide_explainer.py",
-      "start": 111,
-      "end": 111,
-      "title": "summarize_guide crashes on empty models list",
-      "explanation": "summarize_guide() does report[\"models\"][0][\"name\"] at line 111 without checking that models is non-empty. If an ML Guide report has an empty models list, this raises IndexError and the deterministic fallback crashes instead of returning a summary.",
+      "path": "frontend/src/components/cleaning/CleaningPanel.jsx",
+      "start": 17,
+      "end": 19,
+      "title": "Accessing properties on undefined eda object causes crash",
+      "explanation": "When eda is undefined during initial load, accessing eda.missing_values throws a TypeError. This causes CleaningPanel to crash before data is fetched.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "not checked: the second model pointed at no real line, so its answer does not count",
+      "second_model": "unsure: Line 17 reads `eda.missing_values` and line 19 reads `eda.shape.rows` with no optional chaining or guard on `eda` itself, so if `session.eda` is undefined the component throws while rendering. Caller F2 passes `session.eda` directly without any conditional, and the given files do not include `useWorkspace` or session setup, so we cannot verify whether `eda` is guaranteed to be defined when CleaningPanel mounts.",
       "judgement": "wrong",
-      "why": "_models() always returns at least three models, so the list is never empty."
+      "why": "WorkspaceLayout shows this page only when the analysis of the data is there, so eda is never empty."
     },
     {
       "id": "R2",
-      "label": "LIKELY",
-      "verified": true,
-      "kind": "security",
+      "label": "REJECTED",
+      "verified": false,
+      "kind": "bug",
       "severity": "high",
-      "path": "backend/app/routers/export.py",
-      "start": 21,
-      "end": 23,
-      "title": "User-controlled filename injected into Content-Disposition header",
-      "explanation": "The uploaded filename is stored in session.filename and reflected verbatim into the Content-Disposition response header at line 29. A malicious upload filename containing CR/LF characters terminates the header and lets an attacker inject arbitrary HTTP headers (response splitting); a double-quote character breaks out of the quoted filename. No sanitization or encoding is applied.",
+      "path": "frontend/src/components/cleaning/MethodPicker.jsx",
+      "start": 19,
+      "end": 19,
+      "title": "Accessing missing_values on undefined eda object causes crash",
+      "explanation": "When eda is undefined during initial load, accessing eda.missing_values throws a TypeError. This causes MethodPicker to crash.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "holds: The filename from the session is taken directly without sanitization and placed into the 'Content-Disposition' header, which allows potential header injection or quote breaking when using a malicious filename.",
-      "judgement": "real",
-      "why": "Borderline. The name is put into the header without escaping: a quote cuts it off, and a name in Hindi makes the export fail with error 500 (both tried with a small server of my own). The header splitting it also claims does not work, because the server refuses line breaks. The severity is too high."
+      "second_model": "wrong: Line 19 reads `eda.missing_values` without guarding against `eda` being undefined, so it would throw if `eda` were undefined. But MethodPicker only receives `eda` from CleaningPanel (F2 line 72), and CleaningPanel reads `eda.missing_values` itself at line 17, before MethodPicker is rendered. Thus through the shown call path an undefined `eda` crashes at F2 line 17 first, never reaching F1 line 19, and no caller that passes undefined `eda` is given.",
+      "judgement": "wrong",
+      "why": "WorkspaceLayout shows this page only when the analysis of the data is there, so eda is never empty."
     },
     {
       "id": "R3",
-      "label": "REJECTED",
+      "label": "LIKELY",
       "verified": false,
       "kind": "bug",
-      "severity": "high",
-      "path": "backend/app/routers/query.py",
-      "start": 81,
-      "end": 83,
-      "title": "Data questions return before LLM routing, so column encoding advice never runs",
-      "explanation": "When the rules say a question is about the data, `_answer` returns `try_fast_answer`'s result immediately (lines 85-88) and never reaches the `decision = route_question(...)` call on line 90. So even if rules route to `model_advice` or `encoding_advice`, the fast-path return short-circuits it and the user gets a computed answer instead of the ML-guide advice they asked for. The code should compute the route first and only use the fast answer for `data` routes.",
+      "severity": "medium",
+      "path": "backend/app/core/guide_explainer.py",
+      "start": 119,
+      "end": 121,
+      "title": "Missing metric in model results causes KeyError",
+      "explanation": "When summarizing the guide, the code accesses the primary metric in each model result's metrics dictionary without checking if the metric key exists. If a model result lacks that specific metric, accessing r['metrics'][metric] raises a KeyError. It should verify the metric key exists before access.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "wrong: When a question asks for encoding advice, _fast_path_applies evaluates the route and returns False because it is not a data or concept route. Therefore, execution proceeds past the fast-path check to route_question, allowing column encoding advice to run correctly.",
+      "second_model": "unsure: In lines 119-121 the generator only filters with `\"metrics\" in r`; it never checks that `metric` is a key of `r[\"metrics\"]`. So for a result whose `metrics` dict lacks `primary_metric`, `r[\"metrics\"][metric]` raises KeyError. However, nothing shown (the report builder / session_store) guarantees or rules out that situation, so I cannot name a concrete input that reaches it.",
       "judgement": "wrong",
-      "why": "_fast_path_applies() returns False for advice questions, so they do reach the router."
+      "why": "run_baselines() gives every model without an error the same set of metrics, and the best model is chosen by this very one."
     },
     {
       "id": "R4",
-      "label": "REJECTED",
-      "verified": false,
+      "label": "LIKELY",
+      "verified": true,
       "kind": "bug",
-      "severity": "high",
-      "path": "backend/app/session_store.py",
-      "start": 166,
-      "end": 168,
-      "title": "EDA profile uses cleared caches and session-is-cleaned reads stale state",
-      "explanation": "apply_cleaning clears guide_cache and answer_cache inside the lock, then reads session.working_df outside the lock to build the EDA report. session.is_cleaned compares working_df to original_df, which is correct after assignment, but the profile is generated outside the lock while another request could mutate working_df concurrently. More importantly, report[\"is_cleaned\"] is computed from session.is_cleaned after working_df has already been replaced, so it always reports True even when the cleaning method changed nothing (e.g. mean imputation on a column with no missing values, or drop_rows when no rows were missing).",
+      "severity": "medium",
+      "path": "backend/app/core/ml_guide.py",
+      "start": 549,
+      "end": 549,
+      "title": "Numeric target classes encoded incorrectly due to string conversion",
+      "explanation": "Converting numeric classification targets to strings with y.astype(str) causes alphabetical sorting of class labels (e.g., '10' comes before '9'), which scrambles class encoding in LabelEncoder. When the target consists of numbers like 9 and 10, the model receives incorrect class labels.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "wrong: The code updates session.working_df on line 162 before generating the EDA report and checking session.is_cleaned, ensuring both use the fresh working data. The cleared caches are for the ML guide and chat answers, which are unrelated to the EDA profile.",
+      "second_model": "holds: Line 549 encodes the classification target with `LabelEncoder().fit_transform(y.astype(str))`. When the target is numeric (allowed by `detect_problem` for <= 10 unique values), converting to strings makes `LabelEncoder` sort lexicographically, so classes like {2, 10} become \"10\"->0, \"2\"->1 instead of 2->0, 10->1, and binary `predict_proba[:, 1]` would then return probabilities for the wrong class. Nothing before line 549 prevents this; the target is only validated for distinct-value count, not for encoding order. A normal input with classes {0, 1} sorts the same as strings, so it works fine. I followed classes {2, 10} through line 549 and confirmed the mapping is inverted relative to numeric order.",
       "judgement": "wrong",
-      "why": "is_cleaned compares the two tables, so it is False when nothing changed. The route is async and never pauses inside, so no other cleaning can come between."
+      "why": "The classes only get other numbers, always the same ones, so the model learns the same. Only the F1 score of two classes such as 9 and 10 would be about the other class, which the finding does not say."
     },
     {
       "id": "R5",
-      "label": "DESIGN NOTE",
+      "label": "REJECTED",
       "verified": false,
-      "kind": "design",
+      "kind": "bug",
       "severity": "medium",
-      "path": "backend/app/core/chat_router.py",
-      "start": 116,
-      "end": 118,
-      "title": "Model-advice questions without columns are forced to concept",
-      "explanation": "On line 118, any modelling question is routed to `model_advice` unless it is a concept phrase with no data reference. But a question like \"which model should I use?\" has no columns and is not a concept phrase, so `about_data` is false and `topics` from `match_topics` is empty; line 116-117 does not match, line 118 matches and returns `model_advice` — correct. However a question like \"what is overfitting?\" has `concept_phrase` true, `about_data` false, `topics` non-empty, so it correctly returns concept. The real issue: a concept phrase that also names data (e.g. \"what is the median of Age?\") hits line 116? `concept_phrase` true, `about_data` true, so line 116 is skipped; line 118 `is_modelling_question` may be false; it falls through to line 127 `if cols or DATASET_WORDS` -> `data`. That's fine. Actually I cannot confirm a concrete wrong output without `is_modelling_question` and `match_topics` bodies, so per the rules I should not report this since I can't confirm.",
+      "path": "backend/app/core/nl_query_agent.py",
+      "start": 213,
+      "end": 220,
+      "title": "Planner prompt omits columns_used preventing declared column checks",
+      "explanation": "The system prompt for the planner LLM does not request 'columns_used', so 'plan.get(\"columns_used\")' is always empty. Consequently, column checks rely solely on static AST parsing which misses columns accessed via methods like query or loc.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "not checked: it is a judgement, so there is nothing to disprove",
+      "second_model": "wrong: The planner prompt lists only answerable, code, explanation and reason, but the guard still validates columns: line 214 unions declared columns with code_columns (columns actually referenced in the code via referenced_columns(tree)) and line 216 raises _RetryableError for any missing one. So even though columns_used is never requested from the model and declared is usually empty, columns the code actually uses are still checked against df.columns. Declared-column checks are supplementary, not prevented.",
       "judgement": "wrong",
-      "why": "The finding ends by saying that it found nothing."
+      "why": "The columns in the code are checked too. One that is missed makes pandas fail, and then the question is tried again."
     },
     {
       "id": "R6",
-      "label": "REJECTED",
-      "verified": false,
-      "kind": "bug",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
       "severity": "medium",
-      "path": "backend/app/core/cleaning.py",
-      "start": 136,
-      "end": 137,
-      "title": "drop_rows drops rows missing in any column, not only the target column",
-      "explanation": "missing_mask is computed only for the target column, but df.loc[~missing_mask] aligns on the DataFrame index. If the index contains duplicate labels, rows whose index label coincides with a missing row in the target column are dropped even if their own target value is present. The result DataFrame can lose rows that should not have been dropped.",
+      "path": "backend/app/routers/export.py",
+      "start": 29,
+      "end": 29,
+      "title": "Unsanitized filename in Content-Disposition header",
+      "explanation": "When exporting a dataset, `session.filename` is used to construct `export_filename` and inserted into the `Content-Disposition` header without sanitization. An attacker supplying a crafted filename with quotes can inject HTTP headers or break response formatting. The filename should be sanitized before use.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "wrong: The claim is wrong because 'missing_mask' is defined as 'df[column].isna()', which checks only the target column. Therefore, 'drop_rows' drops rows where the specified column is missing, leaving other columns untouched.",
-      "judgement": "wrong",
-      "why": "The mask and the table have the same index, so every row is matched with its own value."
+      "second_model": "holds: Line 29 interpolates export_filename directly into the Content-Disposition header inside double quotes with no escaping or sanitization. export_filename is built from session.filename (line 21, rsplit only) and session.file_format (line 22), neither of which is sanitized. If session.filename contains a double quote (e.g. a malicious upload), it breaks out of the quoted filename and can inject additional header parameters.",
+      "judgement": "real",
+      "why": "Borderline. The name is put into the header without escaping: a quote cuts it off, and a name in Hindi makes the export fail with error 500 (both tried with a small server of my own). The header splitting it also claims is not possible."
     },
     {
       "id": "R7",
-      "label": "REJECTED",
-      "verified": false,
-      "kind": "security",
-      "severity": "medium",
-      "path": "backend/app/core/nl_query_agent.py",
-      "start": 385,
-      "end": 387,
-      "title": "Cloud failure message can leak provider details",
-      "explanation": "When the cloud engine fails, build_chat_model raises CloudLLMError with a generic reason via _cloud_reason. But answer_question catches only CloudLLMError and re-raises it (line 383-384), so the raw CloudLLMError message reaches the caller. If the caller returns it to the user, details about the cloud provider or API key state could be exposed.",
-      "found_by": [
-        "Model review"
-      ],
-      "second_model": "wrong: Lines 385 to 387 handle connection or OS errors by raising an error about the local Ollama model, not cloud failures. Cloud errors are caught separately on line 383 and re-raised without modification. Thus, the targeted lines do not leak cloud provider details.",
-      "judgement": "wrong",
-      "why": "_cloud_reason() turns every error into one of five fixed sentences without details."
-    },
-    {
-      "id": "R8",
-      "label": "LIKELY",
-      "verified": true,
-      "kind": "security",
-      "severity": "medium",
-      "path": "backend/app/core/nl_query_agent.py",
-      "start": 438,
-      "end": 438,
-      "title": "LLM-generated code is executed on the server",
-      "explanation": "The planner LLM produces Python code from the user's question, and run_code executes it on a df copy. The code passes validate_code and referenced_columns first, but those are external functions I cannot see; if the static allowlist or restricted exec has a bypass, an attacker-controlled question can run arbitrary code server-side. There is no additional sandbox visible in this file.",
-      "found_by": [
-        "Model review"
-      ],
-      "second_model": "holds: The code extracts the 'code' string from the LLM plan and executes it using run_code(code, df) at line 438. Therefore, LLM-generated code is executed on the server.",
-      "judgement": "wrong",
-      "why": "Running checked code is what this app is for. The finding says itself that it did not see the checks, and it names no way around them."
-    },
-    {
-      "id": "R9",
-      "label": "LIKELY",
-      "verified": true,
-      "kind": "bug",
-      "severity": "medium",
-      "path": "backend/app/session_store.py",
-      "start": 113,
-      "end": 115,
-      "title": "Sheet DataFrame read before lock, copied inside",
-      "explanation": "select_sheet reads session.pending_sheets[sheet_name] outside the lock and copies it inside. If the sheet entry is concurrently replaced or removed between the read and the copy, the session gets a stale or partial DataFrame. The read should happen inside the lock so the pending sheet cannot change underfoot.",
-      "found_by": [
-        "Model review"
-      ],
-      "second_model": "holds: Checking session state and reading the DataFrame from session.pending_sheets happens outside the lock, allowing concurrent requests to pass validation simultaneously before the lock is acquired at line 114.",
-      "judgement": "wrong",
-      "why": "The route is async and never pauses inside, so two of these requests cannot overlap. The table is never changed after it was read."
-    },
-    {
-      "id": "R10",
-      "label": "LIKELY",
-      "verified": true,
-      "kind": "bug",
-      "severity": "medium",
-      "path": "frontend/src/hooks/useEngine.js",
-      "start": 77,
-      "end": 78,
-      "title": "Second cloud failure rejects the first pending request instead of waiting",
-      "explanation": "When a second `cloud_failed` error arrives while `pending.current` is already set, line 77 rejects the earlier caller's promise with its own error, then replaces `pending.current` with the new request. The comment says the second failure should \"just wait for the same answer\", but the first caller is rejected instead of being resolved when the user switches engines. Two simultaneous failing queries leave one user with an unhandled error.",
-      "found_by": [
-        "Model review"
-      ],
-      "second_model": "holds: When a second cloud failure happens while a prompt is already active, the code explicitly executes 'pending.current.reject(...)', which rejects the first pending request. This directly contradicts the comment stating that it waits for the same answer.",
-      "judgement": "real",
-      "why": "The chat and the ML guide share this switch. If both fail, the first one gets an error at once, and only the second is asked again on the local model."
-    },
-    {
-      "id": "R11",
-      "label": "REJECTED",
-      "verified": false,
-      "kind": "bug",
-      "severity": "medium",
-      "path": "frontend/src/hooks/useMlGuide.js",
-      "start": 50,
-      "end": 52,
-      "title": "useMlGuide reload effect runs with a stale target after unmount",
-      "explanation": "The effect schedules `load(targetRef.current)` on a zero-second timer. If the component unmounts or `datasetId` becomes null before the timer fires, the cleanup only clears the timer but `targetRef.current` may still point at a target that no longer belongs to the active dataset. `load` then runs with `!datasetId` false (or with a stale dataset) and calls `getGuide` for a dataset/session that is no longer current, potentially overwriting the new session's report with the old target's data.",
-      "found_by": [
-        "Model review"
-      ],
-      "second_model": "wrong: The useEffect cleanup function calls clearTimeout(timer) when the component unmounts, preventing the scheduled load from executing after unmount.",
-      "judgement": "wrong",
-      "why": "The timer is cleared when the component goes away, and the target is reset when there is no dataset."
-    },
-    {
-      "id": "R12",
       "label": "REJECTED",
       "verified": false,
       "kind": "security",
@@ -251,45 +158,27 @@
       "found_by": [
         "Bandit B102"
       ],
-      "second_model": "wrong: The use of 'exec' on line 161 is intentional and fully guarded by static code validation and restricted builtins, making the warning a false positive regarding unmitigated risk.",
+      "second_model": "wrong: Line 161 does call exec, but that is intentional: run_code() first calls validate_code() (line 182) which rejects imports, dangerous builtins, dunder access and file/network pandas I/O, and _execute() runs the code in a namespace whose __builtins__ is restricted to SAFE_BUILTINS (line 158). The '# noqa: S102 — validated above' comment marks the exec as deliberate defence-in-depth, not a bug.",
       "judgement": "wrong",
-      "why": "Only says that exec is used, which is on purpose, and names no way around the checks. The reason of the second model is not right either: the checks are not complete."
+      "why": "Only says that exec is used, which is on purpose, and names no way around the checks."
     },
     {
-      "id": "R13",
+      "id": "R8",
       "label": "LIKELY",
-      "verified": false,
-      "kind": "security",
-      "severity": "low",
-      "path": "backend/app/core/llm.py",
-      "start": 153,
-      "end": 155,
-      "title": "Ollama base URL from config is contacted without validation",
-      "explanation": "get_status and warmup_model send HTTP requests to OLLAMA_BASE_URL, which comes from configuration. If an operator sets that value to an internal or external address, the application will make requests there. There is no allowlist or scheme check on the URL.",
-      "found_by": [
-        "Model review"
-      ],
-      "second_model": "not checked: the limit for one analysis was reached first",
-      "judgement": "wrong",
-      "why": "The address comes from the configuration of the person who runs the server."
-    },
-    {
-      "id": "R14",
-      "label": "LIKELY",
-      "verified": false,
+      "verified": true,
       "kind": "bug",
       "severity": "low",
-      "path": "frontend/src/api/client.js",
-      "start": 119,
-      "end": 121,
-      "title": "explainGuide returns the result of handleResponse though it always throws",
-      "explanation": "In `explainGuide`, when the response is not OK, `handleResponse(response)` always throws (it never returns), so the `return` on line 119 is dead code. This is not a behaviour bug today, but if `handleResponse` is ever changed to return instead of throw for some statuses, `explainGuide` would return `undefined` to the caller instead of signalling failure. More importantly the caller `useMlGuide.explain` catches errors from `explainGuide`; dead `return` masks intent.",
+      "path": "backend/app/core/ml_guide.py",
+      "start": 515,
+      "end": 517,
+      "title": "Duplicate check ignores placeholder zeros before NaN replacement",
+      "explanation": "Calling drop_duplicates() before replacing hidden zeros with NaN means rows that differ only by having 0 versus NaN in a zero-inflated column are not recognized as duplicates. As a result, duplicate rows are retained during baseline evaluation and generated starter code.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "not checked: the limit for one analysis was reached first",
+      "second_model": "holds: Line 515 drops duplicate rows on the raw frame, but placeholder zeros are only replaced with NaN afterward on lines 518-519. So two rows that differ only by 0 vs NaN in a flagged hidden-zero column are not treated as duplicates, even though after the replacement they would be identical. That defeats the dedup's purpose (kept rows can then land in different CV folds and inflate scores).",
       "judgement": "wrong",
-      "why": "The finding says itself that nothing goes wrong today."
+      "why": "Borderline. True, but the program promises to remove exact duplicates, and it says that zeros are replaced after that."
     }
   ],
   "answers": [
@@ -298,6 +187,7 @@
       "answered": true,
       "cited": [
         "backend/app/core/file_io.py",
+        "frontend/src/components/upload/UploadDropzone.jsx",
         "frontend/src/workspace/UploadStage.jsx"
       ],
       "model": "gpt_oss"
@@ -306,7 +196,8 @@
       "question": "Where does the server keep an uploaded dataset between two requests?",
       "answered": true,
       "cited": [
-        "backend/app/session_store.py"
+        "README.md",
+        "backend/app/routers/upload.py"
       ],
       "model": "flash_lite"
     },
@@ -314,28 +205,31 @@
       "question": "How does the app decide whether a question is about the data or about machine learning?",
       "answered": true,
       "cited": [
-        "README.md",
         "backend/app/core/chat_router.py"
       ],
       "model": "flash_lite"
     },
     {
       "question": "How does the app choose which cleaning method to suggest for a column?",
-      "answered": false,
-      "cited": [],
+      "answered": true,
+      "cited": [
+        "backend/app/core/clean_advisor.py",
+        "frontend/src/components/cleaning/MethodPicker.jsx"
+      ],
       "model": "gpt_oss"
     },
     {
       "question": "How is the correlation matrix for the overview calculated?",
-      "answered": false,
-      "cited": [],
+      "answered": true,
+      "cited": [
+        "backend/app/core/eda.py"
+      ],
       "model": "flash_lite"
     },
     {
       "question": "Which code runs in the browser when I drop a file on the upload area?",
       "answered": true,
       "cited": [
-        "frontend/src/api/client.js",
         "frontend/src/components/upload/UploadDropzone.jsx",
         "frontend/src/workspace/UploadStage.jsx"
       ],
@@ -343,19 +237,15 @@
     },
     {
       "question": "How does the app guess which column is the target?",
-      "answered": true,
-      "cited": [
-        "backend/app/core/ml_guide.py",
-        "backend/app/session_store.py"
-      ],
+      "answered": false,
+      "cited": [],
       "model": "gpt_oss"
     },
     {
       "question": "How is the cleaned data turned into a file that I can download?",
       "answered": true,
       "cited": [
-        "backend/app/core/file_io.py",
-        "backend/app/routers/export.py"
+        "backend/app/core/file_io.py"
       ],
       "model": "flash_lite"
     },

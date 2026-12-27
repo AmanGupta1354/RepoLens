@@ -52,6 +52,13 @@ models:
     params: { reasoning_effort: medium }
     thinking_tokens: 4000
     follows_schema: true
+  flash_lite_deep:                 # the same model again, with the most reasoning, for reading code
+    provider: gemini
+    id: gemini-3.5-flash-lite
+    limits: { rpm: 15, rpd: 500, tpm: 250000 }
+    params: { reasoning_effort: high }
+    thinking_tokens: 16000         # it used up to 17,000 tokens for one answer
+    follows_schema: true
   gpt_oss:
     provider: groq
     id: openai/gpt-oss-120b
@@ -81,14 +88,14 @@ models:
     query_template: "search_query: {text}"
     document_template: "search_document: {text}"
 
-# First choice, then fallbacks in order.
+# First choice, then fallbacks in order. Kimi and GLM come last: in 91 requests on 26 and 27 December 2026 they never answered.
 roles:
-  reviewer: [kimi, glm, nemotron, flash_lite]
-  architect: [kimi, glm, nemotron_fast, flash_lite]
-  summary: [kimi, glm, nemotron_fast, flash_lite]
-  verifier: [flash_lite_careful, nemotron, hydrogen, glm]   # Hydrogen and GLM often time out, so they come last
+  reviewer: [flash_lite_deep, nemotron, kimi, glm]         # on planted bugs, Nemotron reported far more false ones
+  architect: [nemotron_fast, flash_lite, kimi, glm]
+  summary: [nemotron_fast, flash_lite, kimi, glm]
+  verifier: [nemotron, flash_lite_careful, hydrogen, glm]  # never the model that wrote the finding. Hydrogen and GLM often time out
   explainer: [nemotron_fast, flash_lite, kimi, glm]
-  file_notes: [flash_lite, glm, nemotron_fast]
+  file_notes: [flash_lite, nemotron_fast, glm]
   chat: [gpt_oss, flash_lite]
   embeddings: [nemotron_embed, gemini_embed, nomic_embed]
 

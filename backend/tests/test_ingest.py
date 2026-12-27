@@ -98,6 +98,18 @@ def test_download_reads_files_and_skips_links_and_submodules(git_repo):
     assert (files["module"].skip_reason, files["module"].text) == ("submodule", None)
 
 
+def test_many_files_keep_their_own_text(git_repo):
+    """All files come from one git process, one after the other. Each text must end where the next one starts."""
+    folder, git = git_repo
+    texts = {"a.py": "a = 1\n", "b.py": "b = 'no line break at the end'", "c.py": "c = 'é'\n\n", "d.py": "d = 4\n"}
+    for path, text in texts.items():
+        (folder / path).write_bytes(text.encode())
+    git("add", ".")
+    git("commit", "-q", "-m", "x")
+    files = download(folder.as_uri(), git("rev-parse", "HEAD"), LOCAL)
+    assert {file.path: file.text for file in files} == texts
+
+
 def test_download_can_pin_an_older_commit(git_repo):
     folder, git = git_repo
     (folder / "a.py").write_text("old = 1\n")

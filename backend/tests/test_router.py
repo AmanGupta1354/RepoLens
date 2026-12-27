@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from repolens.db import Database
 from repolens.llm.budget import Budget, BudgetExhausted
-from repolens.llm.router import AllModelsFailed, LlmRequest, LlmRouter, parse_json
+from repolens.llm.router import BUSY_SECONDS, AllModelsFailed, LlmRequest, LlmRouter, parse_json
 from test_limits import FakeClock
 
 GOOD = '{"answer": "yes", "score": 3}'
@@ -63,6 +63,7 @@ class World:
 
     def __init__(self, settings, path):
         self.settings, self.db, self.clock, self.server = settings, Database(path), FakeClock(), FakeServer()
+        settings.config.roles["reviewer"] = ["kimi", "glm", "nemotron", "flash_lite"]  # so config.yaml can change its order
         self.budget = Budget.for_analysis(settings.config, "analysis-1")
         self.router = self.new_router()
 
@@ -152,10 +153,24 @@ def test_timeout_falls_back_at_once_and_pauses_the_model(world, problem):
 
 
 def test_server_errors_are_retried_with_growing_random_waits(world):
-    world.answers(kimi=[lambda: error(503), lambda: error(500), lambda: reply("ok")])
+    world.answers(kimi=[lambda: error(502), lambda: error(500), lambda: reply("ok")])
     assert world.ask().model == "kimi"
     first, second = world.clock.waits
     assert 1 <= first <= 2 and 2 <= second <= 4
+
+
+def test_an_overloaded_model_gets_a_moment(world):
+    """Parallel requests are refused together. That must not pause a model that is back ten seconds later."""
+    for number in range(4):
+        world.answers(kimi=[lambda: error(503), lambda: reply("ok")])
+        assert world.ask(user=f"Question {number}").model == "kimi"
+    assert world.clock.waits == [BUSY_SECONDS] * 4
+
+
+def test_a_model_that_stays_overloaded_is_paused(world):
+    world.answers(kimi=[lambda: error(503)], glm=[lambda: reply("ok")])
+    assert [world.ask(user=f"Question {number}").model for number in range(3)] == ["glm"] * 3
+    assert "paused after repeated failures" in str(world.log())
 
 
 def test_a_reply_that_breaks_off_is_retried(world):

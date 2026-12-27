@@ -17,7 +17,7 @@ def check_quote(quote: list[str], text: str) -> tuple[int, int]:
     """Compare each quoted line with the file, and return the first and last line. Only spaces at the end may differ."""
     lines = text.split("\n")
     numbers = []
-    for entry in quote:
+    for entry in (line for text in quote for line in text.split("\n")):  # some models put all lines into one text
         numbered = NUMBERED.fullmatch(entry)
         if numbered is None:
             raise NoEvidence("a quoted line has no line number")

@@ -128,7 +128,9 @@ reports.
 8. **Explanation.** The groups of the diagram become up to five topics. For each one, a model gets the real code of its files
    and describes how it works, step by step.
 9. **Review.** Ruff, Bandit and Semgrep scan copies of the files. Then a model reads the most important files in groups of
-   linked files, looking for wrong behaviour and for security problems.
+   linked files. For each function it must first write down what the function should do and what its lines really do, and it
+   reports the differences. The most important groups are read twice, the second time by following one example through each
+   function.
 10. **Second check.** Another model gets each finding and the code around it, including the functions that call it, and tries
    to disprove it. It never sees the first model's explanation, because that would lead it to agree.
 11. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
@@ -211,8 +213,8 @@ python scripts/try_router.py
   beyond the cited lines.
 - Gitleaks also guesses from names such as `token`, so it sometimes hides harmless code. That part of the line then reads
   `[hidden secret]` in the review and the chat.
-- The review covers up to seven groups of files, about 80,000 tokens, most important first. The page lists the files that were
-  not read. Tests are not reviewed.
+- The review covers up to twelve groups of files, about 95,000 tokens, most important first. The page lists the files that were
+  not read, and those of which only the beginning was read. Tests are not reviewed.
 - The second check is not reliable enough to trust blindly. In a test with 42 findings labelled by hand, it rejected about 7 in 10
   false alarms and accepted 4 or 5 of the 26. It kept 14 of 16 real bugs, and in one round it rejected a real one. Most of
   those bugs were planted, so expect worse on real code.
@@ -223,7 +225,8 @@ python scripts/try_router.py
 - With Gemini embeddings, only the 300 most important pieces are searchable by meaning, to save daily quota. Word search
   covers everything.
 - Free models can be slow or unavailable. When the first-choice models do not respond, the
-  overview, the diagram, the explanation, the review and the second check take a few minutes.
+  overview, the diagram, the explanation, the review and the second check take a few minutes. Failed requests count towards the 40
+  calls, so on a bad day fewer groups get their second look.
 
 ## How good is it?
 
@@ -232,19 +235,32 @@ each, and the fourth has none. The real project has 10,162 lines and two known b
 
 | | Test repositories | Real project |
 |---|---|---|
-| Findings that are right | 11 of 13 (85%) | 2 of 7 (29%) |
+| Findings that are right | 11 of 14 (79%) | 1 of 5 (20%) |
 | Known bugs found | 10 of 15 (67%) | **0 of 2** |
-| Time | 1 to 3 minutes each | 4 min 38 s |
-| Model calls and tokens | 7 to 20 calls, 23,000 to 51,000 tokens | 40 calls, 426,000 tokens |
+| Time | 1 to 4 minutes each | 5 min 25 s |
+| Model calls and tokens | 9 to 22 calls, 37,000 to 73,000 tokens | 39 calls, 654,000 tokens |
 
 - **On real code, treat the review as a list of places to look at, not as a list of bugs.** Most of its findings were false alarms,
   and it read both files with a known bug without noticing it.
-- The second model helps on real code: it rejected six findings, and all six were false alarms. Of the findings it agreed with, 2 of 4
-  were right. On the test repositories it rejected nothing, not even the two false alarms.
+- The second model helps on real code: it rejected three findings, and all three were false alarms. Of the findings it agreed with,
+  1 of 3 was right. On the test repositories it wrongly rejected one real bug.
 - The chat cited the right file for 17 of 20 questions (85%). The other three times it said that the code shows no answer, although
   it does. It also said so for the two questions that really have no answer.
-- Each repository was analysed once, and the first-choice review models did not respond that day. A backup model wrote all
-  findings. The numbers are small, so another run can differ.
+- The numbers are small, so another run can differ. A single reader judged the findings, and some are close calls.
+
+The review was rewritten after a first measurement, because it had missed both bugs of the real project. The new version finds more
+bugs that were planted in copies of two other real projects, before the second check: 11 of 26 instead of 7. Those bugs were also
+used to choose the new version, so that comparison is not neutral. The measurement above shows no gain:
+
+| | Test repositories: right, bugs found | Real project: right, bugs found |
+|---|---|---|
+| First version | 11 of 13, 10 of 15 | 2 of 7, 0 of 2 |
+| New version, first run | | 1 of 7, 0 of 2 |
+| New version, second run | 11 of 14, 10 of 15 | 1 of 5, 0 of 2 |
+
+In the first run of the new version, refused requests used up the 40 calls, so no finding was checked by the second model. The review
+now keeps calls for that. The test repositories were measured before this last change, which matters only for larger projects. The
+result of that run is in `eval/expected/results/earlier/`.
 
 [All results](eval/RESULTS.md) are written by a script. The answer keys and the reason for every judgement are in `eval/expected/`.
 To repeat the measurement, which uses real quota, delete `eval/expected/results/` and run:

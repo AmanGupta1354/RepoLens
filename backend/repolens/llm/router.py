@@ -32,6 +32,7 @@ EMBED_BATCH = 25  # with 600-token pieces, one batch stays under 30K tokens a mi
 MAX_ATTEMPTS = 3  # tries on one model before moving to the next
 BACKOFF_SECONDS = 2.0  # doubles after each failure
 DAILY_LIMIT_PAUSE = 3600.0  # after "daily quota used up", look again in an hour
+BUSY_SECONDS = 10.0  # "high demand, try again later" often passes that fast
 REFUSED = {401, 403, 404}  # bad key, no access or no such model: trying again cannot help
 WORTH_RETRYING = {408, 409, 425, 429}
 
@@ -271,6 +272,9 @@ class LlmRouter:
             if wait > max_wait:
                 raise ModelFailed(reason)
             return wait
+
+        if status == 503 and attempt == 1:
+            return BUSY_SECONDS  # parallel requests are refused together, so counting them would pause the model
 
         self.breaker.failure(name, serious=status in REFUSED)
         if status is not None and status < 500 and status not in WORTH_RETRYING:

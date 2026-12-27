@@ -1,0 +1,241 @@
+{
+  "name": "real-project",
+  "commit": "6450edd3f7b1b452df5a39f220b768a8faed75fa",
+  "date": "2026-12-27",
+  "status": "partial",
+  "problems": [
+    "review: 6 problems reported in 82 files. The limit of 40 model calls was reached.",
+    "verify: 0 of 7 findings checked by a second model, 0 rejected. The limit of 40 model calls was reached."
+  ],
+  "code_files": 100,
+  "code_lines": 10162,
+  "seconds": 300.4,
+  "calls": 40,
+  "tokens": 515373,
+  "models": {
+    "architect": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    },
+    "chat": {
+      "gpt-oss-120b": 3,
+      "gemini-3.5-flash-lite": 6
+    },
+    "embeddings": {
+      "gemini-embedding-2": 21
+    },
+    "explainer": {
+      "nemotron-3.5-super-vl-120b-a12b": 4
+    },
+    "file_notes": {
+      "gemini-3.5-flash-lite": 7
+    },
+    "reviewer": {
+      "gemini-3.5-flash-lite": 14
+    },
+    "summary": {
+      "nemotron-3.5-super-vl-120b-a12b": 1
+    }
+  },
+  "findings": [
+    {
+      "id": "R1",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "bug",
+      "severity": "high",
+      "path": "backend/app/core/nl_query_agent.py",
+      "start": 313,
+      "end": 315,
+      "title": "Integer-typed index is dropped instead of preserved",
+      "explanation": "When converting a pandas Series with an integer-typed index (such as from grouping by an integer column), `is_integer_dtype` prevents the index from being labelled. Consequently, `reset_index(drop=True)` drops the index entirely, discarding the group keys or value labels from the result.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: the limit for one analysis was reached first",
+      "judgement": "wrong",
+      "why": "A column that is grouped by gives the index its name, so it counts as labelled two lines earlier and is kept."
+    },
+    {
+      "id": "R2",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "bug",
+      "severity": "high",
+      "path": "frontend/src/components/cleaning/CleaningPanel.jsx",
+      "start": 16,
+      "end": 17,
+      "title": "Unprotected access to missing_values on uninitialized eda object",
+      "explanation": "When the component mounts before the EDA data has loaded, eda is undefined. The code attempts to read eda.missing_values directly without optional chaining, causing a runtime TypeError and crashing the component.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: the limit for one analysis was reached first",
+      "judgement": "wrong",
+      "why": "WorkspaceLayout shows this page only when the analysis of the data is there, so eda is never empty."
+    },
+    {
+      "id": "R3",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "bug",
+      "severity": "high",
+      "path": "frontend/src/components/cleaning/MethodPicker.jsx",
+      "start": 19,
+      "end": 22,
+      "title": "Accessing properties on undefined eda object causes render crash",
+      "explanation": "When eda is not yet loaded or is null/undefined, accessing eda.missing_values and eda.column_types throws a TypeError. This causes the MethodPicker component to crash during initial render before EDA data is fetched.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: the limit for one analysis was reached first",
+      "judgement": "wrong",
+      "why": "WorkspaceLayout shows this page only when the analysis of the data is there, so eda is never empty."
+    },
+    {
+      "id": "R4",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "bug",
+      "severity": "high",
+      "path": "frontend/src/components/eda/CorrelationHeatmap.jsx",
+      "start": 42,
+      "end": 42,
+      "title": "Calling toFixed on undefined correlation value causes crash",
+      "explanation": "When a correlation value in the matrix is undefined, the ternary check only tests value === null. This causes the code to call value.toFixed() on undefined, throwing a TypeError and crashing the heatmap component. The code should check value == null or value === undefined to handle undefined correlation values safely.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: the limit for one analysis was reached first",
+      "judgement": "wrong",
+      "why": "The server sends a number or null, never nothing, and null is handled."
+    },
+    {
+      "id": "R5",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "bug",
+      "severity": "high",
+      "path": "frontend/src/components/eda/EdaDashboard.jsx",
+      "start": 58,
+      "end": 58,
+      "title": "Unsafe property access on missing correlation matrix",
+      "explanation": "The function overviewTabs accesses eda.correlation_matrix.columns.length directly without optional chaining. If eda.correlation_matrix is undefined or null, this throws a TypeError and crashes the EDA dashboard. Using optional chaining ensures safe property access when correlation data is absent.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: the limit for one analysis was reached first",
+      "judgement": "wrong",
+      "why": "The server always sends this table, even without numeric columns. A comment in eda.py says so."
+    },
+    {
+      "id": "R6",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "bug",
+      "severity": "medium",
+      "path": "backend/app/core/guide_explainer.py",
+      "start": 91,
+      "end": 93,
+      "title": "Local model connection errors not caught as LLMUnavailableError",
+      "explanation": "When calling the local Ollama model, connection failures raise httpx HTTP errors rather than ConnectionError or OSError. As a result, connection failures are not caught by the exception handler and fail to raise LLMUnavailableError.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "not checked: the limit for one analysis was reached first",
+      "judgement": "real",
+      "why": "Borderline. The Ollama client streams by default and then passes on httpx.ConnectError, which is no OSError, so the clear message is never shown. Nothing calls this function today, but nl_query_agent.py has the same mistake where it is used."
+    },
+    {
+      "id": "R7",
+      "label": "LIKELY",
+      "verified": false,
+      "kind": "security",
+      "severity": "medium",
+      "path": "backend/app/core/code_safety.py",
+      "start": 161,
+      "end": 161,
+      "title": "Use of exec detected",
+      "explanation": "Use of exec detected.",
+      "found_by": [
+        "Bandit B102"
+      ],
+      "second_model": "not checked: the limit for one analysis was reached first",
+      "judgement": "wrong",
+      "why": "Only says that exec is used, which is on purpose, and names no way around the checks."
+    }
+  ],
+  "answers": [
+    {
+      "question": "Which file types can be uploaded, and where is that checked?",
+      "answered": true,
+      "cited": [
+        "frontend/src/workspace/UploadStage.jsx"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "Where does the server keep an uploaded dataset between two requests?",
+      "answered": true,
+      "cited": [
+        "backend/app/session_store.py"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "How does the app decide whether a question is about the data or about machine learning?",
+      "answered": true,
+      "cited": [
+        "README.md",
+        "backend/app/core/chat_router.py"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "How does the app choose which cleaning method to suggest for a column?",
+      "answered": false,
+      "cited": [],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "How is the correlation matrix for the overview calculated?",
+      "answered": true,
+      "cited": [
+        "backend/app/core/eda.py"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "Which code runs in the browser when I drop a file on the upload area?",
+      "answered": true,
+      "cited": [
+        "frontend/src/api/client.js",
+        "frontend/src/components/upload/UploadDropzone.jsx",
+        "frontend/src/workspace/UploadStage.jsx"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "How does the app guess which column is the target?",
+      "answered": true,
+      "cited": [
+        "backend/app/core/ml_guide.py",
+        "backend/app/session_store.py"
+      ],
+      "model": "gpt_oss"
+    },
+    {
+      "question": "How is the cleaned data turned into a file that I can download?",
+      "answered": true,
+      "cited": [
+        "backend/app/routers/export.py"
+      ],
+      "model": "flash_lite"
+    },
+    {
+      "question": "How can a user reset a forgotten password?",
+      "answered": false,
+      "cited": [],
+      "model": "flash_lite"
+    }
+  ]
+}

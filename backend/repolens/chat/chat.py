@@ -36,7 +36,8 @@ def ask(db: Database, router: LlmRouter, retriever: Retriever, analysis_id: str,
     )
     reply = router.ask(request, budget)
     text, citations = check_citations(reply.text, shown)
-    answered = bool(citations) and "NOT_FOUND" not in reply.text
+    # Only at the start, because an answer may well mention a name such as HTTP_404_NOT_FOUND.
+    answered = bool(citations) and not reply.text.lstrip().startswith("NOT_FOUND")
     if not answered:  # an answer without a real source is a guess, so do not show it
         text, citations = NOT_FOUND, []
     return save(db, analysis_id, question, text, citations, answered, reply.model)

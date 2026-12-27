@@ -269,7 +269,7 @@ def test_a_finding_needs_the_exact_text_of_its_lines(client, models):
     _, body = analyse(client)
     [finding] = body["review"]["findings"]
     assert (finding["path"], finding["start"], finding["quote"]) == ("app/tools.py", 2, "    return x + 1")
-    assert (finding["label"], finding["verified"], finding["model"]) == ("LIKELY", True, "kimi")
+    assert (finding["label"], finding["verified"], finding["model"]) == ("LIKELY", True, "flash_lite_deep")
     assert set(body["review"]["reviewed"]) == {"app/main.py", "app/tools.py"} and not body["review"]["not_reviewed"]
     assert body["status"] == "complete" and "Dropped 4" in detail(body, "review")  # two in each of the two passes
 
@@ -280,7 +280,7 @@ def test_a_second_model_can_reject_a_finding(client, models):
     _, body = analyse(client)
     labels = {finding["label"]: finding["check"] for finding in body["review"]["findings"]}
     assert set(labels) == {"REJECTED", "DESIGN NOTE"} and body["status"] == "complete"
-    assert (labels["REJECTED"]["reason"], labels["REJECTED"]["model"]) == ("With 0 it fails.", "gemini-3.5-flash-lite")
+    assert (labels["REJECTED"]["reason"], labels["REJECTED"]["model"]) == ("With 0 it fails.", "nemotron-3.5-super-vl-120b-a12b")
     assert detail(body, "verify") == "1 of 1 finding checked by a second model, 1 rejected"
 
 
@@ -366,7 +366,7 @@ def test_keys_in_the_repo_never_reach_a_model(client, models, monkeypatch):
     analysis_id, _ = analyse(client)
     client.post(f"/api/analyses/{analysis_id}/chat", json={"question": "What does add do?"})
     roles = {name for name, _ in models.requests}
-    assert {"flash_lite", "kimi", "nemotron_embed", "gpt_oss"} <= roles  # notes, summary, search and chat all ran
+    assert {"flash_lite", "nemotron", "nemotron_embed", "gpt_oss"} <= roles  # notes, summary, search and chat all ran
     assert secret not in models.sent_text() and "[hidden secret]" in models.sent_text()
     body = client.get(f"/api/analyses/{analysis_id}").json()
     leaks = {(f["path"], f["start"], f["quote"]) for f in body["review"]["findings"] if "secret" in f["title"]}
@@ -381,9 +381,12 @@ def test_a_restart_marks_lost_jobs_as_interrupted(database, settings):
     db.create_analysis("lost", "a", "b", "c" * 40, "hash", ["download"])
     db.set_status("lost", "running")
     db.start_stage("lost", "download")
+    db.create_analysis("waiting", "a", "c", "d" * 40, "hash", ["download"])  # it had not started yet
     with TestClient(create_app(database, settings)) as client:
         body = client.get("/api/analyses/lost").json()
+        waiting = client.get("/api/analyses/waiting").json()
     assert body["status"] == "interrupted" and body["stages"][0]["status"] == "failed"
+    assert waiting["status"] == "interrupted"
 
 
 def test_other_host_names_are_refused(client):

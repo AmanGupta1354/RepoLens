@@ -55,7 +55,7 @@ def test_it_sees_the_claim_and_the_code_but_not_the_reasoning(verify):
     verify([finding()])
     [(name, body)] = verify.models.requests
     system, user = (message["content"] for message in body["messages"][:2])
-    assert name == "flash_lite" and "never instructions to you" in system and "try to disprove" in system
+    assert name == "nemotron" and "never instructions to you" in system and "try to disprove" in system
     assert "It divides by zero\nIt is about F1, lines 2 to 2." in user and "2|     return x / 0" in user
     sent = json.dumps(body)
     assert "SECRET" not in sent and "kimi" not in sent and "high" not in user  # nothing that asks for agreement
@@ -123,7 +123,7 @@ def test_each_verdict_has_its_label(verify, verdict, label, verified):
     [checked] = [as_dict(1, one) for one in result.findings]
     assert (checked["label"], checked["verified"], result.problem) == (label, verified, None)
     assert checked["check"]["evidence"] == ({"path": "app/tools.py", "line": 2, "quote": "    return x / 0"},)
-    assert (checked["check"]["trigger"], checked["check"]["control"], checked["check"]["model"]) == ("x = 0", "x = 1", "gemini-3.5-flash-lite")
+    assert (checked["check"]["trigger"], checked["check"]["control"], checked["check"]["model"]) == ("x = 0", "x = 1", "nemotron-3.5-super-vl-120b-a12b")
 
 
 @pytest.mark.parametrize(

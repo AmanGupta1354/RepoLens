@@ -10,8 +10,9 @@ from dataclasses import dataclass
 from repolens.parsing.graph import Edge, is_test
 from repolens.tokens import estimate_tokens
 
-MAX_GROUPS = 7
-TOKENS_PER_GROUP = 12_000
+MAX_GROUPS = 12
+TOKENS_PER_GROUP = 8_000  # with more code in one call, the model overlooks more
+TOKENS_PER_FILE = 12_000  # a longer file than a group gets a group of its own, up to here
 MAX_OUTSIDE = 25  # functions of other files that are described to the model
 
 
@@ -39,8 +40,8 @@ def make_groups(ranked: list[str], edges: list[Edge], texts: dict[str, str]) -> 
     excerpts = {}
     for path in ranked:
         if not is_test(path) and texts[path].strip():
-            excerpts[path] = Excerpt(path, *number_lines(texts[path], TOKENS_PER_GROUP))
-    cost = {path: min(TOKENS_PER_GROUP, estimate_tokens(e.text) + 20) for path, e in excerpts.items()}
+            excerpts[path] = Excerpt(path, *number_lines(texts[path], TOKENS_PER_FILE))
+    cost = {path: estimate_tokens(e.text) + 20 for path, e in excerpts.items()}
     links: dict[str, Counter[str]] = {path: Counter() for path in excerpts}
     for edge in edges:
         if edge.src != edge.dst and edge.src in excerpts and edge.dst in excerpts:

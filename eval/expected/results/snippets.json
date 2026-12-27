@@ -6,9 +6,9 @@
   "problems": [],
   "code_files": 4,
   "code_lines": 186,
-  "seconds": 54.4,
-  "calls": 7,
-  "tokens": 22952,
+  "seconds": 65.9,
+  "calls": 9,
+  "tokens": 36857,
   "models": {
     "architect": {
       "nemotron-3.5-super-vl-120b-a12b": 1
@@ -27,7 +27,7 @@
       "gemini-3.5-flash-lite": 1
     },
     "reviewer": {
-      "nemotron-3.5-super-vl-120b-a12b": 2
+      "gemini-3.5-flash-lite": 2
     },
     "summary": {
       "nemotron-3.5-super-vl-120b-a12b": 1
@@ -55,8 +55,7 @@
       "question": "What protects a visitor from scripts inside a snippet?",
       "answered": true,
       "cited": [
-        "snippets/api.py",
-        "snippets/page.py"
+        "snippets/api.py"
       ],
       "model": "flash_lite"
     }

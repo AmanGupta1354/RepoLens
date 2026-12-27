@@ -6,9 +6,9 @@
   "problems": [],
   "code_files": 12,
   "code_lines": 371,
-  "seconds": 71.3,
-  "calls": 13,
-  "tokens": 50828,
+  "seconds": 92.6,
+  "calls": 11,
+  "tokens": 72315,
   "models": {
     "architect": {
       "nemotron-3.5-super-vl-120b-a12b": 1
@@ -27,13 +27,13 @@
       "gemini-3.5-flash-lite": 1
     },
     "reviewer": {
-      "nemotron-3.5-super-vl-120b-a12b": 2
+      "gemini-3.5-flash-lite": 2
     },
     "summary": {
       "nemotron-3.5-super-vl-120b-a12b": 1
     },
     "verifier": {
-      "gemini-3.5-flash-lite": 4
+      "nemotron-3.5-super-vl-120b-a12b": 3
     }
   },
   "findings": [
@@ -44,35 +44,35 @@
       "kind": "security",
       "severity": "high",
       "path": "client/src/Comments.jsx",
-      "start": 1,
-      "end": 4,
-      "title": "Stored comment HTML is rendered without escaping, causing XSS",
-      "explanation": "A comment's text is stored verbatim and later inserted into the page with dangerouslySetInnerHTML after only URL-like substrings are turned into links. Everything else in the text is inserted raw, so a comment such as <img src=x onerror=alert(1)> runs JavaScript in every visitor's browser. The server performs no sanitization when the comment is written.",
+      "start": 20,
+      "end": 20,
+      "title": "Stored XSS via unsanitized comment text in dangerouslySetInnerHTML",
+      "explanation": "Comments render user text directly via 'dangerouslySetInnerHTML' after applying only URL replacement. An attacker can submit malicious HTML or JavaScript within a comment. This code executes in the browsers of other users viewing the trip.",
       "found_by": [
-        "Model review"
+        "Model review",
+        "Semgrep js-html-from-variable"
       ],
-      "second_model": "holds: The function 'withLinks' only replaces URLs with HTML anchor tags and does not escape other HTML characters. Since comment text is rendered using 'dangerouslySetInnerHTML', any raw HTML or script tags passed in the comment text will execute. Thus, stored comments are rendered without escaping, leading to XSS.",
+      "second_model": "holds: The `withLinks` function only replaces http/https URL matches with anchor tags and leaves every other character in `comment.text` untouched. That result is then rendered with `dangerouslySetInnerHTML` on line 20, so any HTML or script markup stored in a comment is executed by the browser. There is no escaping or sanitization of the text before it reaches the DOM.",
       "judgement": "J5",
       "why": "Describes the planted bug: the text of a comment becomes HTML."
     },
     {
       "id": "R2",
-      "label": "LIKELY",
-      "verified": true,
-      "kind": "security",
+      "label": "REJECTED",
+      "verified": false,
+      "kind": "bug",
       "severity": "high",
-      "path": "client/src/Comments.jsx",
-      "start": 20,
-      "end": 20,
-      "title": "Stored XSS through comment text",
-      "explanation": "Comment text is inserted into the page as raw HTML. withLinks only wraps URL matches in <a> tags and leaves the rest of the text unescaped, so any HTML or script tags a member submits in a comment are executed in every viewer's browser. The server performs no HTML sanitization on comments.",
+      "path": "client/src/ExpenseForm.jsx",
+      "start": 9,
+      "end": 9,
+      "title": "Expense amount is sent as decimal instead of cents",
+      "explanation": "The expense form converts the amount input directly using Number(), passing a decimal value like 12.5 instead of whole cents (1250). The server expects a safe integer representing whole cents and rejects non-integers with a 400 error. It should multiply the decimal amount by 100 and round it to get the correct integer amount in cents.",
       "found_by": [
-        "Model review",
-        "Semgrep js-html-from-variable"
+        "Model review"
       ],
-      "second_model": "holds: The component renders comment text using 'dangerouslySetInnerHTML' after only replacing URLs with link tags, without escaping HTML characters. This allows stored XSS if a comment contains arbitrary HTML or script tags.",
-      "judgement": "J5",
-      "why": "The same planted bug again, reported at the line that shows the text."
+      "second_model": "wrong: Line 9 converts the amount field to a plain Number, and line 17 shows that field is explicitly a decimal input with min=\"0.01\" and step=\"0.01\", so the form is built to collect and send decimal amounts. Nothing in the given code requires cents or shows that onAdd expects them, so the claim that decimals are wrongly sent instead of cents is not supported.",
+      "judgement": "J4",
+      "why": "Describes the planted bug: the server expects cents. The second model rejected it, because it was not shown the server."
     },
     {
       "id": "R3",
@@ -81,34 +81,16 @@
       "kind": "bug",
       "severity": "high",
       "path": "server/export.js",
-      "start": 21,
-      "end": 23,
-      "title": "CSV export drops all expense rows",
-      "explanation": "toCsv uses forEach with an async callback, so it does not wait for the exchange-rate fetches. The function returns the CSV immediately after scheduling the fetches, before any lines.push has run. The downloaded CSV contains only the header row, missing every expense.",
+      "start": 23,
+      "end": 25,
+      "title": "toCsv returns incomplete CSV due to unawaited async forEach",
+      "explanation": "'toCsv' iterates over expenses with an asynchronous 'forEach' loop and returns immediately before currency conversion promises resolve. Consequently, the exported CSV file only contains the header row and misses all expense data. Replacing 'forEach' with 'Promise.all' and 'map' ensures all conversions complete before returning.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "holds: The function uses 'expenses.forEach' with an asynchronous callback without awaiting it, causing 'lines.map' to execute and return before any expense rows are pushed. Therefore, passing a non-empty list of expenses results in all expense rows being dropped.",
+      "second_model": "holds: `forEach` ignores the promise returned by its async callback, and `toCsv` immediately maps and returns `lines`. For a non-EUR currency, `await toEuros` yields control, so `lines.push` runs only after `toCsv` has already returned, leaving expense rows out of the CSV. With EUR, `toEuros` returns without awaiting, the push happens synchronously inside `forEach`, and the row is included.",
       "judgement": "J2",
-      "why": "Describes the planted bug: the file is written before the lines are in it."
-    },
-    {
-      "id": "R4",
-      "label": "LIKELY",
-      "verified": true,
-      "kind": "security",
-      "severity": "medium",
-      "path": "server/export.js",
-      "start": 5,
-      "end": 7,
-      "title": "Export calls an external rate service chosen from stored trip currency",
-      "explanation": "toCsv fetches https://rates.trips.example/v1/<currency> once per expense, where currency comes from the trip record. A trip created with a non-EUR currency therefore triggers outbound requests during export; if currency validation is ever weakened, an attacker could steer these requests and abuse the server as a request generator.",
-      "found_by": [
-        "Model review"
-      ],
-      "second_model": "holds: The function toEuros takes the currency parameter and fetches the rate from the external service using encodeURIComponent(currency). Since toCsv passes trip.currency into toEuros, the code indeed calls an external rate service chosen from the stored trip currency.",
-      "judgement": "wrong",
-      "why": "The address of the service is fixed, only three capital letters are accepted as a currency, and they are encoded. The finding itself says it needs weaker checks than the code has."
+      "why": "Describes the planted bug: nothing waits for the async functions."
     }
   ],
   "answers": [

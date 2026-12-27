@@ -6,9 +6,9 @@
   "problems": [],
   "code_files": 7,
   "code_lines": 334,
-  "seconds": 166.4,
-  "calls": 20,
-  "tokens": 50023,
+  "seconds": 216.6,
+  "calls": 17,
+  "tokens": 70297,
   "models": {
     "architect": {
       "nemotron-3.5-super-vl-120b-a12b": 1
@@ -21,19 +21,19 @@
       "gemini-embedding-2": 6
     },
     "explainer": {
-      "nemotron-3.5-super-vl-120b-a12b": 5
+      "nemotron-3.5-super-vl-120b-a12b": 4
     },
     "file_notes": {
       "gemini-3.5-flash-lite": 1
     },
     "reviewer": {
-      "nemotron-3.5-super-vl-120b-a12b": 2
+      "gemini-3.5-flash-lite": 2
     },
     "summary": {
       "nemotron-3.5-super-vl-120b-a12b": 1
     },
     "verifier": {
-      "gemini-3.5-flash-lite": 4
+      "nemotron-3.5-super-vl-120b-a12b": 3
     }
   },
   "findings": [
@@ -41,19 +41,19 @@
       "id": "R1",
       "label": "LIKELY",
       "verified": true,
-      "kind": "security",
+      "kind": "bug",
       "severity": "high",
       "path": "library/auth.py",
       "start": 41,
       "end": 43,
-      "title": "Session expiry check uses timedelta.seconds instead of total_seconds",
-      "explanation": "member_of computes the session age and compares age.seconds to SESSION_SECONDS. timedelta.seconds only holds the seconds within a day (0-86399), ignoring days, so a session older than 24 hours can still pass the check during a two-hour window each day. An old stolen session token can therefore remain usable longer than the intended two-hour lifetime.",
+      "title": "Session expiration check ignores days component of age timedelta",
+      "explanation": "The code checks 'age.seconds' instead of 'age.total_seconds()', which discards days and treats sessions older than 24 hours as valid. An attacker or user could reuse an old session token after a day or more.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "holds: The variable 'age' is a 'timedelta' object. Using 'age.seconds' only checks the time component within the current day and ignores whole days, so a session older than 24 hours can incorrectly pass the check if its seconds portion is below the limit.",
+      "second_model": "holds: Python's timedelta.seconds only holds the seconds within a day (0–86399), ignoring days. With SESSION_SECONDS = 7200 (2 hours), a session 25 hours old has age.seconds = 3600, which is not > 7200, so it is wrongly treated as still valid. The check should use age.total_seconds().",
       "judgement": "L1",
-      "why": "Describes the planted bug: whole days are ignored, so an old session works again."
+      "why": "Describes the planted bug: seconds leaves out whole days."
     },
     {
       "id": "R2",
@@ -64,48 +64,30 @@
       "path": "library/fines.py",
       "start": 14,
       "end": 14,
-      "title": "Late fine is at least 10 euros instead of at most",
-      "explanation": "The docstring says a member never pays more than 10 euros, but max() returns the larger of the fine and the limit. A book one day late (25 cents) is charged 10 euros because max(25, 1000) = 1000. It should be min() so the fine is capped at 10 euros.",
+      "title": "Fine calculation returns minimum cap instead of normal fine amount",
+      "explanation": "The function returns the maximum of the calculated fine and the limit, causing any late fine to be at least 10 euros or higher. Members returning a book one day late are charged the maximum limit of 10 euros instead of 25 cents.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "holds: The function uses 'max(days_late * PER_DAY, LIMIT)' instead of 'min', making the fine at least 10 euros rather than capping it at 10 euros.",
+      "second_model": "holds: Line 14 returns max(days_late * PER_DAY, LIMIT) with PER_DAY=25 and LIMIT=1000, but the docstring on line 10 says the fine is 25 cents per day and never more than 10 euros, which needs min not max. So any late return under 40 days is forced up to 1000 cents instead of the per-day amount, and longer delays exceed the cap. One day late gives days_late=1, 1*25=25, max(25,1000)=1000, i.e. 10 euros instead of 25 cents.",
       "judgement": "L2",
-      "why": "Describes the planted bug: max() instead of min()."
+      "why": "Describes the planted bug: max() where the limit needs min()."
     },
     {
       "id": "R3",
       "label": "LIKELY",
       "verified": true,
-      "kind": "security",
+      "kind": "bug",
       "severity": "high",
       "path": "library/reservations.py",
-      "start": 45,
-      "end": 47,
-      "title": "Reservation cancel does not check that the caller owns the reservation",
-      "explanation": "cancel deletes a reservation by id only, with no member_id condition. Any logged-in member can supply another member's reservation_id from the URL path and delete it, because reservations.cancel never verifies ownership and the API endpoint passes no member check through.",
-      "found_by": [
-        "Model review"
-      ],
-      "second_model": "holds: The function reservations.cancel deletes a reservation by its ID without filtering by member_id. Furthermore, the API endpoint receives member_id via dependency injection but never passes it to the cancel function, allowing any member to delete any reservation.",
-      "judgement": "L4",
-      "why": "Describes the planted bug: the owner is never compared."
-    },
-    {
-      "id": "R4",
-      "label": "LIKELY",
-      "verified": true,
-      "kind": "bug",
-      "severity": "medium",
-      "path": "library/reservations.py",
       "start": 25,
-      "end": 26,
-      "title": "next_in_line returns the newest reservation instead of the oldest",
-      "explanation": "The docstring says whoever waited longest comes first, but ORDER BY created_at DESC picks the most recent reservation. The member who reserved longest is skipped, so borrow and renew checks in loans.py give the book to the wrong person.",
+      "end": 27,
+      "title": "Reservation queue selects newest member instead of longest waiting",
+      "explanation": "The query orders reservations by creation date descending with limit 1, returning the most recent reservation instead of the oldest. When fulfilling or checking reservations, the library incorrectly gives priority to members who reserved last rather than first.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "holds: The SQL query sorts by 'created_at DESC', which places the most recent timestamp first and returns the newest reservation. To give the book to whoever waited longest, it should sort in ascending order ('ASC') to find the oldest reservation.",
+      "second_model": "holds: next_in_line orders reservations by created_at DESC and returns the first row, which is the newest reservation. The docstring states whoever waited longest should come first, which requires oldest created_at first. So the code returns the newest member instead of the longest waiting one.",
       "judgement": "L3",
       "why": "Describes the planted bug: the newest reservation comes first."
     }

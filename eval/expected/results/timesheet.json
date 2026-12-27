@@ -6,9 +6,9 @@
   "problems": [],
   "code_files": 8,
   "code_lines": 247,
-  "seconds": 125.4,
-  "calls": 15,
-  "tokens": 48811,
+  "seconds": 180.0,
+  "calls": 22,
+  "tokens": 72683,
   "models": {
     "architect": {
       "nemotron-3.5-super-vl-120b-a12b": 1
@@ -21,19 +21,21 @@
       "gemini-embedding-2": 5
     },
     "explainer": {
-      "nemotron-3.5-super-vl-120b-a12b": 4
+      "nemotron-3.5-super-vl-120b-a12b": 5
     },
     "file_notes": {
       "gemini-3.5-flash-lite": 1
     },
     "reviewer": {
-      "nemotron-3.5-super-vl-120b-a12b": 2
+      "gemini-3.5-flash-lite": 1,
+      "nemotron-3.5-super-vl-120b-a12b": 1
     },
     "summary": {
       "nemotron-3.5-super-vl-120b-a12b": 1
     },
     "verifier": {
-      "gemini-3.5-flash-lite": 5
+      "gemini-3.5-flash-lite": 5,
+      "nemotron-3.5-super-vl-120b-a12b": 4
     }
   },
   "findings": [
@@ -43,36 +45,35 @@
       "verified": true,
       "kind": "bug",
       "severity": "high",
-      "path": "timesheet/invoice.py",
-      "start": 33,
-      "end": 36,
-      "title": "Generator is consumed before the line list is built",
-      "explanation": "worked is a generator. The sum on line 36 iterates it to the end, so the list comprehension on line 37 iterates an exhausted generator and produces no lines. The invoice then shows hours and totals but none of the per-day line items the client is supposed to check.",
+      "path": "timesheet/entries.py",
+      "start": 42,
+      "end": 44,
+      "title": "in_month ignores the year",
+      "explanation": "It keeps every entry whose month number matches, regardless of year. Entries from March 2025 are billed together with March 2026. It must compare both year and month.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "holds: The generator expression 'worked' is fully consumed when passed to 'sum' on line 36. When it is iterated again in the list comprehension on line 37, it is exhausted and yields no items, resulting in an empty 'lines' list.",
-      "judgement": "T2",
-      "why": "Describes the planted bug: the generator is empty when the lines are made."
+      "second_model": "holds: The function checks only the month attribute and omits comparing the year. As a result, entries from the same month in a different year are incorrectly included in the filtered list.",
+      "judgement": "T1",
+      "why": "Describes the planted bug: the year is not compared."
     },
     {
       "id": "R2",
       "label": "LIKELY",
       "verified": true,
-      "kind": "security",
+      "kind": "bug",
       "severity": "high",
-      "path": "timesheet/mailing.py",
-      "start": 6,
-      "end": 8,
-      "title": "Shell injection in send_mail through user-controlled text and address",
-      "explanation": "send_mail builds a shell command from address, subject and text and runs it with shell=True. The invoice text contains the task field from the CSV, and the address comes from settings, so a single quote or shell metacharacter in either can break out of the echo/mail command and execute arbitrary commands.",
+      "path": "timesheet/invoice.py",
+      "start": 35,
+      "end": 37,
+      "title": "Invoice lines are empty because generator is exhausted",
+      "explanation": "The variable 'worked' is a generator expression that gets completely consumed when calculating the total hours with 'sum()'. When the list comprehension subsequently iterates over 'worked' to create invoice lines, no items remain. It should convert 'worked' to a list before computing hours and lines.",
       "found_by": [
-        "Model review",
-        "Bandit B602"
+        "Model review"
       ],
-      "second_model": "holds: The function uses 'shell=True' and formats 'text', 'subject', and 'address' directly into a shell command string, allowing shell injection if any of these parameters contain single quotes or shell metacharacters.",
-      "judgement": "T5",
-      "why": "Describes the planted bug: text from the CSV file reaches a shell."
+      "second_model": "holds: Line 35 makes worked a one-use generator. Line 36 consumes it fully inside sum, so by line 37 the generator is exhausted. Iterating it again in the list comprehension yields nothing, so lines is empty whenever there is at least one matching entry.",
+      "judgement": "T2",
+      "why": "Describes the planted bug: the generator is empty when the lines are made."
     },
     {
       "id": "R3",
@@ -80,54 +81,127 @@
       "verified": true,
       "kind": "bug",
       "severity": "high",
-      "path": "timesheet/upload.py",
-      "start": 16,
-      "end": 18,
-      "title": "upload always reports success even when every attempt failed",
-      "explanation": "The loop breaks on success but nothing tracks failure. After all retries are exhausted the function still reaches return True on line 25, so callers cannot tell that the upload failed and never retry those invoices by hand.",
+      "path": "timesheet/ledger.py",
+      "start": 24,
+      "end": 25,
+      "title": "Ledger file is truncated before loading existing invoices",
+      "explanation": "Opening the ledger file in write mode ('w') immediately empties its contents before loading existing invoices. Consequently, adding a new invoice overwrites and destroys all previously recorded invoices in the ledger. It should load the existing invoices before opening the file for writing.",
       "found_by": [
-        "Model review",
-        "Bandit B310"
+        "Model review"
       ],
-      "second_model": "holds: The function loops through the attempts and catches network errors, but after the loop finishes it unconditionally executes return True, meaning it always reports success even if all attempts failed.",
-      "judgement": "T4",
-      "why": "Describes the planted bug: the function always returns True."
+      "second_model": "holds: Opening the file with mode \"w\" on line 24 truncates it to zero length immediately, before line 25 calls load(path) to read the existing invoices. load then sees an empty file and returns {}, so every previously recorded invoice is discarded and only the new one is written on line 27. Nothing in the code restores or protects the earlier data.",
+      "judgement": "T3",
+      "why": "Describes the planted bug: the file is emptied before the old invoices are read."
     },
     {
       "id": "R4",
       "label": "LIKELY",
       "verified": true,
-      "kind": "bug",
-      "severity": "medium",
-      "path": "timesheet/entries.py",
-      "start": 42,
-      "end": 44,
-      "title": "in_month ignores the year, so it mixes entries from different years",
-      "explanation": "The filter only compares entry.day.month with month.month. Billing March 2026 also pulls in March 2025 entries, producing invoices with the wrong hours and totals.",
+      "kind": "security",
+      "severity": "high",
+      "path": "timesheet/mailing.py",
+      "start": 8,
+      "end": 8,
+      "title": "Command injection vulnerability in mail sending function",
+      "explanation": "The function constructs a shell command using unvalidated input variables with 'shell=True'. An attacker or client with malicious content in their address, subject, or text can execute arbitrary shell commands. It should pass arguments as a list to subprocess.run without shell=True.",
       "found_by": [
-        "Model review"
+        "Model review",
+        "Bandit B602"
       ],
-      "second_model": "holds: The function 'in_month' compares only the month attribute of 'entry.day' and 'month', omitting the year check. This causes entries from the same month in different years to be included together.",
-      "judgement": "T1",
-      "why": "Describes the planted bug: the year is not compared."
+      "second_model": "holds: Line 8 builds a shell command with an f-string and runs it with shell=True, inserting address, subject, and text directly without quoting or escaping. The address is inserted unquoted (`mail -s '{subject}' {address}`), and even the quoted fields can be broken out with a single quote, so shell metacharacters in any of those values are executed. No sanitization or caller restriction prevents this.",
+      "judgement": "T5",
+      "why": "Describes the planted bug: text from the CSV file reaches a shell."
     },
     {
       "id": "R5",
       "label": "LIKELY",
       "verified": true,
-      "kind": "security",
-      "severity": "medium",
+      "kind": "bug",
+      "severity": "high",
       "path": "timesheet/upload.py",
-      "start": 11,
-      "end": 14,
-      "title": "upload_url scheme is not validated before urlopen",
-      "explanation": "upload_url comes from settings and is inserted directly into a URL opened by urllib.request.urlopen. There is no check on the scheme, so an attacker-controlled settings.toml could point it at file://, ftp:// or an external server, causing local file access or exfiltration of invoice contents.",
+      "start": 16,
+      "end": 18,
+      "title": "upload always returns True even when all attempts fail",
+      "explanation": "The loop breaks only on success. If every attempt raises URLError or TimeoutError, execution falls through the loop and the function still returns True. Callers believe the invoice was received when it was not.",
+      "found_by": [
+        "Model review",
+        "Bandit B310"
+      ],
+      "second_model": "holds: The function loops through attempts, catches failures, but unconditionally executes return True at the end, meaning it returns True even if all attempts fail.",
+      "judgement": "T4",
+      "why": "Describes the planted bug: the function always returns True."
+    },
+    {
+      "id": "R6",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "medium",
+      "path": "timesheet/__main__.py",
+      "start": 36,
+      "end": 38,
+      "title": "main requires an email for every client even when not mailing",
+      "explanation": "A client is rejected unless it has both a rate and an email address, even if the user only wants to write invoices or upload them without mailing. Clients with a rate but no email cannot be invoiced at all.",
       "found_by": [
         "Model review"
       ],
-      "second_model": "holds: The function 'upload' passes the URL directly to 'urllib.request.Request' without checking if the scheme is valid. Providing an unsupported scheme will cause 'urllib' to fail when opening the request.",
+      "second_model": "holds: The code at line 36 computes unknown clients by intersecting rates and emails keys, regardless of whether the mail option is enabled. Running without '--mail' still causes main to fail if a client has a rate but no email address. We followed an entry for client 'Acme' with a settings file defining a rate but no email for 'Acme'.",
+      "judgement": "wrong",
+      "why": "The program checks this on purpose and names the clients. The README says that the settings hold the email address of each client."
+    },
+    {
+      "id": "R7",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "security",
+      "severity": "medium",
+      "path": "timesheet/upload.py",
+      "start": 14,
+      "end": 14,
+      "title": "upload accepts user-chosen URL schemes such as file:",
+      "explanation": "The upload_url from settings is used directly in a URL request. A setting of 'file:///etc/passwd' would make urllib read a local file instead of contacting the accounting service. Scanner Bandit B310 flags unchecked URL schemes.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The upload function constructs the request URL using string formatting with the url parameter without validating its scheme, allowing urllib to accept schemes like file:.",
       "judgement": "wrong",
       "why": "The address comes from the settings file of the person who runs the program. Whoever can change that file needs no other way in."
+    },
+    {
+      "id": "R8",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "medium",
+      "path": "timesheet/upload.py",
+      "start": 23,
+      "end": 24,
+      "title": "Upload function always returns True even on failure",
+      "explanation": "The function catches upload errors and prints failure messages, but unconditionally returns True at the end. As a result, callers cannot detect when an upload fails and will not track unsent invoices. It should return False if all retry attempts fail.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: The except block catches URLError and TimeoutError, prints, sleeps, and loops; it never returns False. After the last attempt fails, execution falls through to line 24, which returns True unconditionally, so a total failure still reports success.",
+      "judgement": "T4",
+      "why": "The planted bug a second time, reported at other lines than R5."
+    },
+    {
+      "id": "R9",
+      "label": "LIKELY",
+      "verified": true,
+      "kind": "bug",
+      "severity": "low",
+      "path": "timesheet/entries.py",
+      "start": 23,
+      "end": 25,
+      "title": "Midnight-to-midnight shift returns zero hours",
+      "explanation": "When start and end are the same time, such as '00:00' and '00:00', the code assumes no overtime and returns 0 hours, even though a full 24-hour shift was likely worked. It should treat equal times as a full day.",
+      "found_by": [
+        "Model review"
+      ],
+      "second_model": "holds: For a midnight-to-midnight shift ('00:00' to '00:00'), 'strptime' produces identical 'begin' and 'finish' datetimes. Since 'finish < begin' is false, no extra day is added, resulting in a zero-second time difference and zero hours.",
+      "judgement": "wrong",
+      "why": "The function says that only an earlier end means the next day. Two equal times as no work is a sensible reading, and nobody works 24 hours."
     }
   ],
   "answers": [

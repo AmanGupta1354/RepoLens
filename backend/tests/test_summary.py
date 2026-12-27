@@ -105,6 +105,7 @@ def test_files_are_packed_by_importance_and_the_rest_left_out():
     batches = pack_files(list(texts), texts)
     assert len(batches) == MAX_CALLS and batches[0][0][0] == "0.py"
     assert all(sum(len(t) for _, t in batch) / 4 <= TOKENS_PER_CALL for batch in batches)
+    assert min(len(batch) for batch in batches) > 1  # every batch is filled, not only the first one
     assert pack_files([], {}) == []
 
 

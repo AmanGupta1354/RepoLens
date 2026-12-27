@@ -42,7 +42,7 @@ export default function CodePane({ analysisId, target, onClose }) {
   }, [onClose])
 
   function jump(event) {
-    const symbol = file.symbols[Number(event.target.value)]
+    const symbol = event.target.value && file.symbols[Number(event.target.value)] // "Go to..." has no value, and Number('') is 0
     setRange(symbol ? { start: symbol.start_line, end: symbol.end_line } : null)
   }
 

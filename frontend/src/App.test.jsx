@@ -127,6 +127,8 @@ test('opens a file and highlights the chosen function', async () => {
   const rows = within(screen.getByRole('table')).getAllByRole('row')
   expect(rows).toHaveLength(4)
   expect(highlighted()).toEqual([false, false, true, true])
+  fireEvent.change(screen.getByLabelText('Go to a function or class'), { target: { value: '' } }) // back to "Go to..."
+  expect(highlighted()).toEqual([false, false, false, false])
 })
 
 test('closing the code returns the keyboard to where it was', async () => {
