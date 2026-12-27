@@ -20,7 +20,7 @@ from repolens.settings import ROOT
 
 router = APIRouter(prefix="/api/analyses")
 
-PIPELINE_VERSION = "2"  # raise this when the analysis changes, so old results are not reused
+PIPELINE_VERSION = "3"  # raise this when the analysis changes, so old results are not reused
 POLL_SECONDS = 0.3
 KEEP_ALIVE_SECONDS = 15
 
@@ -72,11 +72,16 @@ async def start_analysis(body: NewAnalysis, request: Request, response: Response
 @router.get("/{analysis_id}")
 def get_analysis(analysis_id: str, request: Request) -> dict:
     db: Database = request.app.state.db
-    summary = db.artifact(analysis_id, "summary")
+
+    def artifact(name: str) -> dict | None:
+        content = db.artifact(analysis_id, name)
+        return json.loads(content) if content else None
+
     return {
         **load_progress(db, analysis_id),
         "files": db.files(analysis_id),
-        "summary": json.loads(summary) if summary else None,
+        "summary": artifact("summary"),
+        "architecture": artifact("architecture"),
         "usage": db.model_usage(analysis_id),
     }
 

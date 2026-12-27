@@ -205,8 +205,14 @@ def test_bad_json_twice_falls_back(world):
     assert ("kimi", "fallback", "invalid JSON after one repair: there is no JSON object in it") in world.log()
 
 
+def test_text_after_the_json_is_ignored():
+    """Seen live: Nemotron ended a good answer with one bracket too many."""
+    for extra in ("}", "]}", "\n```\nUse {braces} with care."):
+        assert parse_json(GOOD + extra, Answer).score == 3
+
+
 def test_parse_json_rejects_what_does_not_fit():
-    for text in ("", "}{", "[1, 2]", '{"answer": "yes"}'):
+    for text in ("", "}{", "[1, 2]", '{"answer": "yes"}', '{"answer": "yes"}, "score": 3}'):
         with pytest.raises(ValueError):
             parse_json(text, Answer)
 

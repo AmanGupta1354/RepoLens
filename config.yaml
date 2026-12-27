@@ -70,7 +70,7 @@ models:
 # First choice, then fallbacks in order.
 roles:
   reviewer: [kimi, glm, nemotron, flash_lite]
-  architect: [kimi, glm, nemotron, flash_lite]
+  architect: [kimi, glm, nemotron_fast, flash_lite]
   summary: [kimi, glm, nemotron_fast, flash_lite]
   verifier: [hydrogen, glm, nemotron, flash_lite]
   file_notes: [flash_lite, glm, nemotron_fast]

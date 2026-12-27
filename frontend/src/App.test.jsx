@@ -235,3 +235,14 @@ test('arrow keys move between tabs', async () => {
   expect(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true')
   expect(document.activeElement.textContent).toBe('Chat')
 })
+
+test('the architecture tab explains itself while the diagram is being made', async () => {
+  const stages = [...complete.stages, stage('architecture', 'running')]
+  await openTab('Architecture', { ...complete, status: 'running', stages, architecture: null })
+  expect(screen.getByRole('tabpanel', { name: 'Architecture' }).textContent).toContain('Choosing the main parts')
+  cleanup()
+  const failed = [...complete.stages, stage('architecture', 'failed', 'No model answered.')]
+  await openTab('Architecture', { ...complete, status: 'partial', stages: failed, architecture: null })
+  expect(screen.getByRole('tabpanel', { name: 'Architecture' }).textContent).toContain('No model answered.')
+  expect(screen.getByText(/Not finished:/).textContent).toContain('draw the architecture')
+})

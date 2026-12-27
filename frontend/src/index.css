@@ -57,3 +57,31 @@ button {
   border-left: 2px solid var(--color-line-dark);
   padding-left: 0.75rem;
 }
+
+/* The architecture diagram. Mermaid reads its colours from these variables. */
+.diagram {
+  --mermaid-primaryColor: #fff;
+  --mermaid-primaryBorderColor: var(--color-secondary);
+  --mermaid-nodeTextColor: var(--color-ink);
+  --mermaid-lineColor: var(--color-secondary-dark);
+  --mermaid-clusterBkg: color-mix(in srgb, var(--color-line) 45%, transparent);
+  --mermaid-clusterBorder: var(--color-line-dark);
+  --mermaid-titleColor: var(--color-secondary-dark);
+  --mermaid-edgeLabelBackground: var(--color-paper);
+  --mermaid-flowchartEdgeLabelColor: var(--color-ink);
+}
+.diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.diagram :is(.node, .edge, .edgeLabel) {
+  cursor: pointer;
+}
+.diagram .node:hover rect {
+  stroke: var(--color-primary);
+  stroke-width: 2;
+}
+.diagram [data-open] rect {
+  fill: var(--color-accent);
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FINISHED, followAnalysis, getAnalysis } from '../api.js'
+import Architecture from './Architecture.jsx'
 import Chat from './Chat.jsx'
 import CodePane from './CodePane.jsx'
 import FileList from './FileList.jsx'
@@ -10,6 +11,7 @@ import Tabs from './Tabs.jsx'
 const TABS = [
   ['overview', 'Overview'],
   ['files', 'Files'],
+  ['architecture', 'Architecture'],
   ['chat', 'Chat'],
 ]
 const isOver = (stage) => stage.status !== 'waiting' && stage.status !== 'running'
@@ -132,6 +134,11 @@ export default function Results({ analysisId, onRestart, onRetry }) {
               {/* Kept in the page while hidden, so an answer still arrives and open folders stay open. */}
               <div {...panel('files')} className={tab === 'files' ? 'flex min-h-0 flex-1 flex-col' : ''}>
                 <FileList files={analysis.files} selected={open?.path} onSelect={(path) => setOpen({ path, start: null, end: null })} />
+              </div>
+              <div {...panel('architecture')} className="min-h-0 flex-1 overflow-y-auto">
+                {tab === 'architecture' && ( // drawn on the first visit, because Mermaid is a large download
+                  <Architecture diagram={analysis.architecture} stage={stage('architecture')} running={running} open={open} onOpen={setOpen} />
+                )}
               </div>
               <div {...panel('chat')} className={tab === 'chat' ? 'flex min-h-0 flex-1 flex-col' : ''}>
                 {chatReady ? (

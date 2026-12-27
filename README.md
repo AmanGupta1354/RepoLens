@@ -18,7 +18,7 @@ RepoLens is being built in phases.
 | 1 | Safe download, code parsing, dependency graph, file tree | Done |
 | 2 | LLM router with rate limits, fallbacks and caching | Done |
 | 3 | Search, summary and chat | Done |
-| 4 | Architecture diagram | Planned |
+| 4 | Architecture diagram | Done |
 | 5 | Scanners, code review and evidence checks | Planned |
 | 6 | Independent verifier | Planned |
 | 7 | Interface polish and Markdown export | Planned |
@@ -93,11 +93,14 @@ The first four steps use no AI models. Without any keys you still get the file t
    pieces also become searchable by meaning, using embeddings.
 5. **Overview.** A fast model describes each file in one sentence. A stronger model then writes the overview, the main
    parts, the setup steps and a reading order.
-6. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
+6. **Architecture.** A model picks the files that matter most and suggests how they connect. RepoLens keeps an arrow only
+   if it found that import, call or HTTP request in the code, and then writes the [Mermaid](https://mermaid.js.org)
+   diagram itself. Select a box or an arrow to open the code behind it.
+7. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
    added. The model sees only those excerpts.
 
-Tabs open as soon as their part is ready, so you can read files and chat while the overview is being written. If a step
-fails or the budget runs out, you keep the rest, and the page says what is missing.
+Tabs open as soon as their part is ready, so you can read files and chat while the overview and the diagram are being
+made. If a step fails or the budget runs out, you keep the rest, and the page says what is missing.
 
 The same commit is not analysed twice. Results are stored in `data/` on your computer.
 
@@ -107,6 +110,8 @@ The same commit is not analysed twice. Results are stored in `data/` on your com
   not exist are removed. A statement left without a link is dropped.
 - A chat answer may only cite lines the model was shown. Without a valid citation, the chat says that the code does not
   show an answer.
+- Every arrow in the diagram has at least one line of code behind it, listed under the diagram. A solid arrow is stated by
+  the code. A dashed arrow was matched by name only, so it is likely but not certain.
 - This proves that the place exists, not that the statement about it is right. Read the lines before relying on it.
 
 ### How repository text is handled
@@ -114,7 +119,7 @@ The same commit is not analysed twice. Results are stored in `data/` on your com
 - It is marked as untrusted data in every prompt, and the models have no tools, so text in a repository cannot make them
   run anything.
 - Common key formats are hidden before anything is sent to a model.
-- Model output is shown without HTML, links or images.
+- Model output is shown without HTML, links or images. Diagram labels are escaped, and the finished drawing is sanitized.
 
 ### The model router
 
@@ -137,10 +142,13 @@ python scripts/try_router.py
 ### Known limits
 
 - Calls on objects of unknown type are matched by name only and marked as uncertain.
+- The diagram shows the main parts, not everything. Its names and the words on its arrows are written by a model and are not
+  checked, only the arrows are.
 - Routes defined by file location, such as in Next.js, are not detected.
 - With Gemini embeddings, only the 300 most important pieces are searchable by meaning, to save daily quota. Word search
   covers everything.
-- Free models can be slow or unavailable. When the first-choice models do not respond, the overview takes a few minutes.
+- Free models can be slow or unavailable. When the first-choice models do not respond, the overview
+  and the diagram take a few minutes.
 
 ## Tests
 
@@ -163,5 +171,5 @@ npm --prefix frontend test
 
 ## Built with
 
-Python, FastAPI, Pydantic, LangGraph, SQLite, ChromaDB, Tree-sitter and NetworkX on the backend; React, Vite and Tailwind CSS on
-the frontend.
+Python, FastAPI, Pydantic, LangGraph, SQLite, ChromaDB, Tree-sitter and NetworkX on the backend; React, Vite, Tailwind CSS,
+Mermaid and DOMPurify on the frontend.

@@ -1,9 +1,10 @@
 """The analysis pipeline as a LangGraph graph. Each node calls plain functions from other modules.
 
-download -> parse -> map -> index -+-> vectors ----------+-> end
-                                   +-> notes -> summary -+
+download -> parse -> map -> index -+-> vectors ------------------+-> end
+                                   +-> notes -+-> summary -------+
+                                              +-> architecture --+
 
-LangGraph waits for all parallel nodes before it takes the next step, so notes and summary
+LangGraph waits for all parallel nodes before it takes the next step, so notes and what follows
 form a small graph of their own. Otherwise the summary would wait for the slow vectors.
 """
 
@@ -15,6 +16,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from repolens.architecture.architect import DiagramRejected, draw_architecture, list_links
 from repolens.db import Database
 from repolens.ingest.git_fetch import SourceFile, download
 from repolens.llm.budget import Budget, BudgetExhausted
@@ -32,9 +34,9 @@ from repolens.summary.summary import SummaryRejected, write_summary
 
 log = logging.getLogger("repolens")
 
-STAGES = ["download", "parse", "map", "index", "vectors", "notes", "summary"]
-OPTIONAL = {"vectors", "notes", "summary"}  # if one of these fails, the rest is still useful
-SUMMARY_MAP_TOKENS = 8000
+STAGES = ["download", "parse", "map", "index", "vectors", "notes", "summary", "architecture"]
+OPTIONAL = {"vectors", "notes", "summary", "architecture"}  # if one of these fails, the rest is still useful
+MAP_TOKENS = 8000
 
 
 class State(TypedDict, total=False):
@@ -68,7 +70,7 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
             db.start_stage(state["analysis_id"], name)
             try:
                 outcome = work(state)
-            except (AllModelsFailed, BudgetExhausted, SummaryRejected) as error:
+            except (AllModelsFailed, BudgetExhausted, SummaryRejected, DiagramRejected) as error:
                 outcome = Outcome(str(error), status="failed")
             except Exception:
                 if name not in OPTIONAL:
@@ -126,16 +128,34 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
             return Outcome(f"{detail}. {problem}", {"notes": notes}, "partial" if notes else "failed")
         return Outcome(detail, {"notes": notes})
 
-    def run_summary(state: State) -> Outcome:
-        repo_map = build_repo_map(
-            state["ranked"], state["facts"], state["edges"], state["routes"], SUMMARY_MAP_TOKENS, state.get("notes")
+    def repo_map_of(state: State) -> str:
+        return build_repo_map(
+            state["ranked"], state["facts"], state["edges"], state["routes"], MAP_TOKENS, state.get("notes")
         )
+
+    def run_summary(state: State) -> Outcome:
         repo = state["url"].removeprefix("https://github.com/").removesuffix(".git")
         ids = assign_file_ids(state["ranked"])
-        summary, dropped = write_summary(router, state["budget"], repo, repo_map, ids, state["texts"])
+        summary, dropped = write_summary(router, state["budget"], repo, repo_map_of(state), ids, state["texts"])
         db.save_artifact(state["analysis_id"], "summary", json.dumps(summary))
         count = sum(len(items) for items in summary.values())
         return Outcome(f"{count} statements with a source" + (f", {dropped} without one dropped" if dropped else ""))
+
+    def run_architecture(state: State) -> Outcome:
+        ids = assign_file_ids(state["ranked"])
+        links = list_links(ids, state["edges"])
+        if not links:
+            return Outcome("No links between code files were found, so there is nothing to draw")
+        diagram, not_in_code, without_box = draw_architecture(
+            router, state["budget"], repo_map_of(state), links, ids, state["edges"]
+        )
+        db.save_artifact(state["analysis_id"], "architecture", json.dumps(diagram))
+        detail = f"{len(diagram['nodes'])} files, {len(diagram['arrows'])} arrows found in the code"
+        if not_in_code:
+            detail += f". Dropped {not_in_code} that are not in the code"
+        if without_box:
+            detail += f". Left out {without_box} to files that are not on the diagram"
+        return Outcome(detail)
 
     explain = StateGraph(State)
     explain.add_node("notes", stage("notes", run_notes))
@@ -143,6 +163,9 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
     explain.add_edge(START, "notes")
     explain.add_edge("notes", "summary")
     explain.add_edge("summary", END)
+    explain.add_node("architecture", stage("architecture", run_architecture))
+    explain.add_edge("notes", "architecture")
+    explain.add_edge("architecture", END)
 
     graph = StateGraph(State)
     graph.add_node("download", stage("download", run_download))

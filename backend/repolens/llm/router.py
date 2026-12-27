@@ -290,10 +290,12 @@ def build_messages(request: LlmRequest) -> Messages:
 def parse_json(text: str, schema: type[BaseModel]) -> BaseModel:
     """Find the JSON object in a reply and check it. Raises ValueError with a reason the model can act on."""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end < start:
+    text = text[max(text.find("{"), 0) :]
+    if not text.startswith("{"):
         raise ValueError("there is no JSON object in it")
-    return schema.model_validate_json(text[start : end + 1])
+    # Some models add an extra bracket or a remark, so read the first complete object and stop there.
+    _, end = json.JSONDecoder().raw_decode(text)
+    return schema.model_validate_json(text[:end])
 
 
 def short(problem: ValueError) -> str:

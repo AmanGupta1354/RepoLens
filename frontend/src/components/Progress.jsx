@@ -8,6 +8,7 @@ export const LABELS = {
   vectors: 'Make the code searchable by meaning',
   notes: 'Describe the main files',
   summary: 'Write the overview',
+  architecture: 'Draw the architecture',
 }
 const ICONS = {
   waiting: <Circle size={16} className="text-line-dark" />,

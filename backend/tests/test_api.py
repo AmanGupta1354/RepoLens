@@ -147,7 +147,35 @@ def test_overview_and_notes_are_returned(client):
     assert source["path"] in ("app/main.py", "app/tools.py") and (source["start"], source["end"]) == (1, 2)
     notes = {f["path"]: f["note"] for f in body["files"]}
     assert notes["app/main.py"].startswith("Note for F") and notes["logo.png"] is None
-    assert body["usage"]["calls"] == 2  # one for the notes, one for the summary; embeddings are counted apart
+    assert body["usage"]["calls"] == 3  # notes, summary and diagram, one each; embeddings are counted apart
+
+
+def test_the_diagram_is_returned_with_its_evidence(client):
+    analysis_id, body = analyse(client)
+    diagram = body["architecture"]
+    assert diagram["mermaid"].startswith("flowchart TB\n")
+    assert {node["path"] for node in diagram["nodes"]} == {"app/main.py", "app/tools.py"}
+    place = diagram["arrows"][0]["evidence"][0]
+    assert (place["src"], place["dst"], place["kind"]) == ("app/main.py", "app/tools.py", "call")
+    source = client.get(f"/api/analyses/{analysis_id}/files/{place['src']}").json()["text"].split("\n")
+    assert "add(1)" in source[place["line"] - 1]  # the evidence really is on that line
+
+
+def test_a_diagram_without_evidence_is_not_shown(client, models):
+    invented = {"source": "F1", "target": "F77", "label": "x"}
+    part = {"file": "F1", "label": "x", "group": "y"}
+    models.architecture = lambda user: json.dumps({"components": [part, part], "connections": [invented]})
+    _, body = analyse(client)
+    assert (body["status"], stages(body)["architecture"], stages(body)["summary"]) == ("partial", "failed", "done")
+    assert body["architecture"] is None
+    assert "None of the arrows" in body["stages"][-1]["detail"]  # the real reason, not a general error
+
+
+def test_nothing_to_draw_is_not_a_failure(client, models, monkeypatch):
+    monkeypatch.setattr(graph, "download", lambda url, sha: FILES[1:])  # one code file, so no links
+    _, body = analyse(client)
+    assert body["status"] == "complete" and body["architecture"] is None
+    assert "nothing to draw" in body["stages"][-1]["detail"]
 
 
 def test_without_ai_models_the_files_still_work_and_the_result_is_partial(client, models):
@@ -156,7 +184,7 @@ def test_without_ai_models_the_files_still_work_and_the_result_is_partial(client
     assert body["status"] == "partial" and body["summary"] is None
     assert stages(body) == {
         "download": "done", "parse": "done", "map": "done", "index": "done",
-        "vectors": "failed", "notes": "failed", "summary": "failed",
+        "vectors": "failed", "notes": "failed", "summary": "failed", "architecture": "failed",
     }  # fmt: skip
     assert client.get(f"/api/analyses/{analysis_id}/files/app/main.py").status_code == 200
     # gpt_oss still answers, and word search is enough to find the code.

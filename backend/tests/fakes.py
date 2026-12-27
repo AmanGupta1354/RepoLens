@@ -16,7 +16,7 @@ def vector_for(text):
 
 
 class FakeModels:
-    """Set .notes, .summary or .chat to change an answer. An httpx.Response is sent as it is."""
+    """Set .notes, .summary, .architecture or .chat to change an answer. An httpx.Response is sent as it is."""
 
     def __init__(self, settings):
         self.names = {model.id: name for name, model in settings.config.models.items()}
@@ -32,6 +32,16 @@ class FakeModels:
                 "setup": [], "modules": [], "reading_order": [{"file": "F1", "reason": "It starts here"}],
             }
         )  # fmt: skip
+        self.architecture = lambda user: json.dumps(
+            {
+                "components": [
+                    {"file": i, "label": f"Part {i}", "group": "Core"} for i in sorted(set(re.findall(r"\bF\d+\b", user)))
+                ],
+                "connections": [
+                    {"source": a, "target": b, "label": "uses"} for a, b in re.findall(r"^(F\d+) -> (F\d+): ", user, re.M)
+                ],
+            }
+        )
         self.chat = lambda user: "It adds one [app/tools.py:1-2]."
 
     def client(self):
@@ -50,7 +60,8 @@ class FakeModels:
             del data[-1]["index"]  # Gemini leaves out the index when it is 0
             return httpx.Response(200, json={"object": "list", "model": "m", "data": data})
         system, user = body["messages"][0]["content"], body["messages"][1]["content"]
-        kind = "notes" if "what each one is for" in system else "summary" if "overview of a code" in system else "chat"
+        kinds = {"what each one is for": "notes", "overview of a code": "summary", "architecture diagram": "architecture"}
+        kind = next((kind for words, kind in kinds.items() if words in system), "chat")
         answer = getattr(self, kind)(user)
         return answer if isinstance(answer, httpx.Response) else reply(answer)
 
