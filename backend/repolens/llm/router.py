@@ -146,7 +146,9 @@ class LlmRouter:
         tokens = sum(estimate_tokens(m["content"]) for m in messages) + request.max_output_tokens + model.thinking_tokens
 
         def chat(client: OpenAI) -> llm_client.Completion:
-            return llm_client.stream_chat(client, model, messages, request.max_output_tokens, self.clock)
+            return llm_client.stream_chat(
+                client, model, messages, request.max_output_tokens, self.clock, request.schema
+            )
 
         return self.call(name, request.role, chat, tokens, request.max_wait, budget).text
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import httpx
 from openai import APIStatusError, APITimeoutError, OpenAI
+from pydantic import BaseModel
 
 from repolens.settings import Model, Settings
 from repolens.tokens import estimate_tokens
@@ -46,12 +47,17 @@ def stream_chat(
     messages: list[dict[str, str]],
     max_tokens: int,
     clock: Callable[[], float] = time.monotonic,
+    schema: type[BaseModel] | None = None,
 ) -> Completion:
     """Send one request and collect the streamed reply.
 
     Streaming lets us time out on silence instead of total length: a dead model is
     dropped quickly, while a slow model that is still writing may finish.
     """
+    extra = dict(model.params)
+    if schema and model.follows_schema:  # otherwise one unescaped quote in a line of code spoils the whole reply
+        described = {"name": "answer", "schema": schema.model_json_schema()}
+        extra["response_format"] = {"type": "json_schema", "json_schema": described}
     started = clock()
     pieces, finish_reason, usage = [], None, None
     stream = client.chat.completions.create(
@@ -60,7 +66,7 @@ def stream_chat(
         max_tokens=max_tokens + model.thinking_tokens,
         stream=True,
         stream_options={"include_usage": True},
-        extra_body=model.params or None,
+        extra_body=extra or None,
         timeout=httpx.Timeout(model.silence_seconds, connect=CONNECT_SECONDS),
     )
     with stream:

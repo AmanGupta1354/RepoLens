@@ -1,0 +1,4 @@
+# Code scanners. They live in their own environment, .venv-tools, because Semgrep pins many shared packages.
+ruff==0.17.8
+bandit==1.9.4
+semgrep==1.190.0

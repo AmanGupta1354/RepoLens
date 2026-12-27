@@ -8,7 +8,7 @@ from pathlib import Path
 
 FOLDER = Path(__file__).parent / "prompts"
 
-# Well-known key formats. Phase 5 adds Gitleaks, which knows many more.
+# Well-known key formats. Gitleaks knows many more, but it may not be installed.
 SECRETS = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----"
     r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[\w-]{35}|\bgh[pousr]_\w{36,}|\bgithub_pat_\w{40,}"
@@ -41,9 +41,13 @@ def prompt_files_hash() -> str:
     return hashlib.sha256(contents).hexdigest()
 
 
+def hidden(secret: str) -> str:
+    """What is shown instead of a secret. Its line count stays, so that line numbers stay right."""
+    return "[hidden secret]" + "\n" * secret.count("\n")
+
+
 def mask_secrets(text: str) -> str:
-    """Hide keys but keep the line count, so that line numbers stay right."""
-    return SECRETS.sub(lambda match: "[hidden secret]" + "\n" * match.group().count("\n"), text)
+    return SECRETS.sub(lambda match: hidden(match.group()), text)
 
 
 def wrap_untrusted(text: str) -> str:

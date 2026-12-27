@@ -1,0 +1,90 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import Review from './components/Review.jsx'
+
+const finding = (id, extra = {}) => ({
+  id, label: 'LIKELY', verified: false, path: 'app/tools.py', start: 7, end: 8, quote: 'def half(x):\n    return x / 0',
+  kind: 'bug', severity: 'high', title: `Problem ${id}`, explanation: 'It always fails.', suggestion: 'Divide by 2.',
+  sources: [{ by: 'Model review', title: `Problem ${id}` }], model: 'kimi', ...extra,
+})
+const review = (extra = {}) => ({
+  findings: [finding('R1')], reviewed: ['app/tools.py'], partly_reviewed: [], not_reviewed: [],
+  scanners: [
+    { name: 'Gitleaks', status: 'skipped', detail: 'it is not installed' },
+    { name: 'Ruff', status: 'done', detail: '1 reports from 3 files' },
+    { name: 'Bandit', status: 'failed', detail: 'it stopped after 120 seconds' },
+  ],
+  ...extra,
+})
+const stage = (status, detail = '') => ({ name: 'review', status, detail })
+const show = (props) => render(<Review review={review()} stage={stage('done')} running={false} open={null} onOpen={() => {}} {...props} />)
+afterEach(cleanup)
+
+test('a finding shows its lines, says that it is not verified, and opens the code', () => {
+  const onOpen = vi.fn()
+  show({ onOpen })
+  expect(screen.getByText(/come from reading the code, not from running it/)).toBeTruthy()
+  expect(screen.getByText(/Not verified yet/)).toBeTruthy()
+  const item = screen.getByRole('heading', { name: 'Problem R1' }).closest('li')
+  expect(within(item).getByText('High')).toBeTruthy()
+  expect(within(item).getByLabelText('The code this is about').textContent).toBe('7def half(x):8    return x / 0')
+  fireEvent.click(within(item).getByRole('button'))
+  expect(onOpen).toHaveBeenCalledWith({ path: 'app/tools.py', start: 7, end: 8 })
+})
+
+test('shared indentation is not shown, but the shape of the code stays', () => {
+  show({ review: review({ findings: [finding('R1', { quote: '        if a:\n\n            b()', end: 9 })] }) })
+  expect(screen.getByLabelText('The code this is about').textContent).toBe('7if a:89    b()')
+})
+
+test('design notes are apart from likely problems', () => {
+  show({ review: review({ findings: [finding('R1'), finding('R2', { label: 'DESIGN NOTE', kind: 'design', severity: 'low' })] }) })
+  const section = (name) => within(screen.getByRole('heading', { name }).closest('section'))
+  expect(section('Likely problems (1)').queryByText('Problem R2')).toBeNull()
+  expect(section('Design notes (1)').getByText('Problem R2')).toBeTruthy()
+})
+
+test('every source of a joined finding is named', () => {
+  const sources = [{ by: 'Model review', title: 'Problem R1' }, { by: 'Bandit B608', title: 'Possible SQL injection' }]
+  show({ review: review({ findings: [finding('R1', { sources })] }) })
+  expect(screen.getByText(/Reported by Model review/).textContent).toBe('Reported by Model review, also by Bandit B608 ("Possible SQL injection")')
+})
+
+test('scanners that did not run and files that were not read are named', () => {
+  show({ review: review({ not_reviewed: ['app/big.py', 'app/last.py'] }) })
+  expect(screen.getByText('Not run: it is not installed')).toBeTruthy()
+  expect(screen.getByText('Failed: it stopped after 120 seconds')).toBeTruthy()
+  expect(screen.getByText('Not read by the model: 2 files')).toBeTruthy()
+  expect(screen.getByRole('button', { name: /app\/big\.py/, hidden: true })).toBeTruthy()
+})
+
+test('no findings is not presented as proof', () => {
+  show({ review: review({ findings: [] }) })
+  expect(screen.getByText(/does not prove that there are none/)).toBeTruthy()
+})
+
+test('says when only the scanners are done, and when the model failed', () => {
+  show({ stage: stage('running'), running: true })
+  expect(screen.getByRole('status').textContent).toContain('still reading the main files')
+  cleanup()
+  show({ stage: stage('failed', 'No model could answer'), review: review({ findings: [] }) })
+  expect(screen.getByRole('status').textContent).toContain('only the reports of the scanners')
+  expect(screen.getByRole('status').textContent).toContain('No model could answer')
+  expect(screen.queryByText(/No problems were reported/)).toBeNull()
+})
+
+test('waiting and failed reviews have their own messages', () => {
+  show({ review: null, stage: stage('waiting'), running: true })
+  expect(screen.getByRole('status').textContent).toContain('The review starts when')
+  cleanup()
+  show({ review: null, stage: stage('failed', 'Something went wrong') })
+  expect(screen.getByText('The code could not be reviewed.')).toBeTruthy()
+  expect(screen.getByText('Something went wrong')).toBeTruthy()
+})
+
+test('text from the repository and the model stays text', () => {
+  const evil = '<img src=x onerror=alert(1)>'
+  const { container } = show({ review: review({ findings: [finding('R1', { title: evil, explanation: evil, quote: evil, end: 7 })] }) })
+  expect(container.querySelector('img')).toBeNull()
+  expect(screen.getByRole('heading', { name: evil })).toBeTruthy()
+})

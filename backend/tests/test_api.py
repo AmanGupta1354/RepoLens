@@ -1,6 +1,7 @@
 """API tests with a fake download, so they need no network."""
 
 import json
+import re
 import time
 
 import pytest
@@ -12,6 +13,7 @@ from repolens.ingest import git_fetch
 from repolens.ingest.git_fetch import IngestError, SourceFile
 from repolens.main import create_app
 from repolens.pipeline import graph
+from repolens.review import scanners, workspace
 
 URL = "https://github.com/someone/project"
 FILES = [
@@ -20,6 +22,8 @@ FILES = [
     SourceFile("README.md", 5, "# Hi\n"),
     SourceFile("logo.png", 900, None, "binary or image"),
 ]
+
+TOOLS = (FILES[1].path, FILES[1].text)
 
 
 @pytest.fixture
@@ -47,6 +51,10 @@ def analyse(client):
 
 def stages(body):
     return {s["name"]: s["status"] for s in body["stages"]}
+
+
+def detail(body, stage):
+    return next(s["detail"] for s in body["stages"] if s["name"] == stage)
 
 
 def wait(client, analysis_id):
@@ -147,7 +155,7 @@ def test_overview_and_notes_are_returned(client):
     assert source["path"] in ("app/main.py", "app/tools.py") and (source["start"], source["end"]) == (1, 2)
     notes = {f["path"]: f["note"] for f in body["files"]}
     assert notes["app/main.py"].startswith("Note for F") and notes["logo.png"] is None
-    assert body["usage"]["calls"] == 3  # notes, summary and diagram, one each; embeddings are counted apart
+    assert body["usage"]["calls"] == 5  # notes, summary, diagram and two for the review; embeddings are counted apart
 
 
 def test_the_diagram_is_returned_with_its_evidence(client):
@@ -168,23 +176,23 @@ def test_a_diagram_without_evidence_is_not_shown(client, models):
     _, body = analyse(client)
     assert (body["status"], stages(body)["architecture"], stages(body)["summary"]) == ("partial", "failed", "done")
     assert body["architecture"] is None
-    assert "None of the arrows" in body["stages"][-1]["detail"]  # the real reason, not a general error
+    assert "None of the arrows" in detail(body, "architecture")  # the real reason, not a general error
 
 
 def test_nothing_to_draw_is_not_a_failure(client, models, monkeypatch):
     monkeypatch.setattr(graph, "download", lambda url, sha: FILES[1:])  # one code file, so no links
     _, body = analyse(client)
     assert body["status"] == "complete" and body["architecture"] is None
-    assert "nothing to draw" in body["stages"][-1]["detail"]
+    assert "nothing to draw" in detail(body, "architecture")
 
 
 def test_without_ai_models_the_files_still_work_and_the_result_is_partial(client, models):
-    models.down = {"kimi", "glm", "nemotron_fast", "flash_lite", "nemotron_embed", "gemini_embed"}
+    models.down = {"kimi", "glm", "nemotron", "nemotron_fast", "flash_lite", "nemotron_embed", "gemini_embed"}
     analysis_id, body = analyse(client)
     assert body["status"] == "partial" and body["summary"] is None
     assert stages(body) == {
-        "download": "done", "parse": "done", "map": "done", "index": "done",
-        "vectors": "failed", "notes": "failed", "summary": "failed", "architecture": "failed",
+        "download": "done", "secrets": "done", "parse": "done", "map": "done", "index": "done", "scan": "done",
+        "vectors": "failed", "notes": "failed", "summary": "failed", "architecture": "failed", "review": "failed",
     }  # fmt: skip
     assert client.get(f"/api/analyses/{analysis_id}/files/app/main.py").status_code == 200
     # gpt_oss still answers, and word search is enough to find the code.
@@ -209,6 +217,62 @@ def test_when_the_call_budget_runs_out_the_result_is_partial(client, monkeypatch
     _, body = analyse(client)
     assert (body["status"], stages(body)["notes"], stages(body)["summary"]) == ("partial", "done", "failed")
     assert "limit of 1 model calls" in body["stages"][-1]["detail"]
+
+
+def problem(**changes):
+    found = {
+        "file": "F1", "quote": [], "kind": "bug", "severity": "high",
+        "title": "It goes wrong", "explanation": "With 0 it fails.", "suggestion": "Check it.",
+    }  # fmt: skip
+    return found | changes
+
+
+def answer_about(path, *problems):
+    """A review that gives the file the ID that the request gave it."""
+
+    def answer(user):
+        file_id = re.search(rf"=== (F\d+) {re.escape(path)}", user)[1]
+        return json.dumps({"findings": [found | {"file": file_id} for found in problems]})
+
+    return answer
+
+
+def test_a_finding_needs_the_exact_text_of_its_lines(client, models):
+    real = problem(quote=["2|     return x + 1"])
+    models.review = answer_about("app/tools.py", real, real | {"quote": ["2|     return x + 2"]}, problem(quote=["1|     return x + 1"]))
+    _, body = analyse(client)
+    [finding] = body["review"]["findings"]
+    assert (finding["path"], finding["start"], finding["quote"]) == ("app/tools.py", 2, "    return x + 1")
+    assert (finding["label"], finding["verified"], finding["model"]) == ("LIKELY", False, "kimi")
+    assert set(body["review"]["reviewed"]) == {"app/main.py", "app/tools.py"} and not body["review"]["not_reviewed"]
+    assert body["status"] == "complete" and "Dropped 4" in detail(body, "review")  # two in each of the two passes
+
+
+def test_missing_scanners_are_named_but_do_not_make_the_result_partial(client):
+    _, body = analyse(client)
+    scanners = {s["name"]: (s["status"], s["detail"]) for s in body["review"]["scanners"]}
+    assert set(scanners) == {"Gitleaks", "Ruff", "Bandit", "Semgrep"} and body["status"] == "complete"
+    assert all(status == "skipped" and "not installed" in reason for status, reason in scanners.values())
+
+
+def test_installing_a_scanner_leads_to_a_new_analysis(client, monkeypatch):
+    first, _ = analyse(client)
+    assert analyse(client)[0] == first and client.get("/api/health").json()["scanners"] == []
+    monkeypatch.setattr(workspace, "find_tool", lambda name: "/tools/ruff" if name == "ruff" else None)
+    assert client.get("/api/health").json()["scanners"] == ["ruff"]
+    assert analyse(client)[0] != first
+
+
+def test_a_failed_review_keeps_the_scanner_reports(client, models, monkeypatch):
+    found = scanners.to_finding("Ruff", scanners.Hit("f0.py", 2, 2, "F821", "Undefined name", "medium", "bug"), *TOOLS)
+    reports = [scanners.ScannerReport("Ruff", "done", "1 report"), scanners.ScannerReport("Bandit", "failed", "it crashed")]
+    monkeypatch.setattr(graph, "run_scanners", lambda texts: ([found], reports))
+    models.review = lambda user: "not json"
+    _, body = analyse(client)
+    assert (body["status"], stages(body)["scan"], stages(body)["review"]) == ("partial", "partial", "failed")
+    [finding] = body["review"]["findings"]
+    assert finding["sources"] == [{"by": "Ruff F821", "title": "Undefined name"}] and finding["quote"] == "    return x + 1"
+    assert set(body["review"]["not_reviewed"]) == {"app/main.py", "app/tools.py"}
 
 
 def test_a_crash_in_an_optional_stage_keeps_the_other_results(client, monkeypatch):
@@ -259,6 +323,12 @@ def test_keys_in_the_repo_never_reach_a_model(client, models, monkeypatch):
     roles = {name for name, _ in models.requests}
     assert {"flash_lite", "kimi", "nemotron_embed", "gpt_oss"} <= roles  # notes, summary, search and chat all ran
     assert secret not in models.sent_text() and "[hidden secret]" in models.sent_text()
+    body = client.get(f"/api/analyses/{analysis_id}").json()
+    leaks = {(f["path"], f["start"], f["quote"]) for f in body["review"]["findings"] if "secret" in f["title"]}
+    assert leaks == {("app/tools.py", 2, '    key = "[hidden secret]"'), ("README.md", 2, "Use [hidden secret]")}
+    database = client.app.state.db.path  # the search index and the saved answers are in there too
+    stored = b"".join(file.read_bytes() for file in database.parent.glob(database.name + "*"))
+    assert secret.encode() not in stored and b"[hidden secret]" in stored
 
 
 def test_a_restart_marks_lost_jobs_as_interrupted(database, settings):

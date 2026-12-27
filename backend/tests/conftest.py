@@ -2,9 +2,18 @@
 
 import pytest
 
+from repolens.review import scanners, secrets, workspace
 from repolens.settings import load_settings
 
 FAKE_KEYS = {"NVIDIA_API_KEY": "fake-nvidia-key", "GEMINI_API_KEY": "fake-gemini-key", "GROQ_API_KEY": "fake-groq-key"}
+
+
+@pytest.fixture(autouse=True)
+def no_scanners(monkeypatch, tmp_path):
+    """The tests give the same result whether or not the scanners are installed. Some tests bring their own."""
+    monkeypatch.setattr(workspace, "WORK", tmp_path / "scan")
+    for module in (workspace, scanners, secrets):
+        monkeypatch.setattr(module, "find_tool", lambda name: None)
 
 
 @pytest.fixture

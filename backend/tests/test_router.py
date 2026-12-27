@@ -307,3 +307,16 @@ def test_model_options_are_sent(world):
     sent = world.server.requests[0]
     assert (sent["reasoning_effort"], sent["max_tokens"]) == ("low", 1200)  # 700 plus room to think
     assert world.db.llm_calls("analysis-1")[0]["output_tokens"] > 0  # estimated when the provider is silent
+
+
+def test_json_is_forced_only_where_the_model_supports_it(world):
+    world.answers(nemotron=[lambda: reply(GOOD)], kimi=[lambda: reply(GOOD)])
+    world.ask(schema=Answer)
+    world.settings.config.roles["reviewer"] = ["nemotron"]
+    world.ask(schema=Answer, user="Second question")
+    world.ask(user="No schema")
+    kimi, nemotron, plain = world.server.requests
+    assert "response_format" not in kimi and "response_format" not in plain
+    assert nemotron["response_format"]["json_schema"]["schema"] == Answer.model_json_schema()
+    assert nemotron["reasoning_budget"] == 2000  # the model's own options are still sent
+    assert "response_format" not in world.settings.config.models["nemotron"].params  # and not changed for later requests

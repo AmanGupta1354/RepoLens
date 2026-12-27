@@ -1,11 +1,13 @@
 """The analysis pipeline as a LangGraph graph. Each node calls plain functions from other modules.
 
-download -> parse -> map -> index -+-> vectors ------------------+-> end
-                                   +-> notes -+-> summary -------+
-                                              +-> architecture --+
+download -> secrets -> parse -> map -> index -+-> vectors --------------------------------+-> end
+                                              +-> notes -+-> summary ------+-> review ----+
+                                                         +-> architecture -+
+                                                         +-> scan ---------+
 
-LangGraph waits for all parallel nodes before it takes the next step, so notes and what follows
-form a small graph of their own. Otherwise the summary would wait for the slow vectors.
+LangGraph waits for all parallel nodes before it takes the next step, so everything but the
+vectors forms a small graph of its own. Otherwise the summary would wait for the slow vectors.
+The review comes last: by then the router knows which models are down, and wastes no calls on them.
 """
 
 import json
@@ -21,11 +23,16 @@ from repolens.db import Database
 from repolens.ingest.git_fetch import SourceFile, download
 from repolens.llm.budget import Budget, BudgetExhausted
 from repolens.llm.router import AllModelsFailed, LlmRouter
-from repolens.parsing.graph import Edge, FullRoute, GraphBuilder, RankedFile, rank_files
+from repolens.parsing.graph import Edge, FullRoute, GraphBuilder, RankedFile, is_test, rank_files
 from repolens.parsing.model import FileFacts
 from repolens.parsing.parse import parse_file
 from repolens.parsing.repo_map import assign_file_ids, build_repo_map
 from repolens.pipeline.save import save_facts, save_files, save_graph, save_notes
+from repolens.review.finding import Finding
+from repolens.review.result import describe_review
+from repolens.review.reviewer import Review, review_code
+from repolens.review.scanners import ScannerReport, count, run_scanners
+from repolens.review.secrets import hide_secrets
 from repolens.search.chunks import Chunk
 from repolens.search.index import index_meaning, index_words
 from repolens.search.vectors import VectorStore
@@ -34,8 +41,11 @@ from repolens.summary.summary import SummaryRejected, write_summary
 
 log = logging.getLogger("repolens")
 
-STAGES = ["download", "parse", "map", "index", "vectors", "notes", "summary", "architecture"]
-OPTIONAL = {"vectors", "notes", "summary", "architecture"}  # if one of these fails, the rest is still useful
+STAGES = [
+    "download", "secrets", "parse", "map", "index", "vectors", "notes", "summary", "architecture", "scan", "review",
+]  # fmt: skip
+# If one of these fails, the rest is still useful. Hiding secrets is not optional: nothing may continue without it.
+OPTIONAL = {"vectors", "notes", "summary", "architecture", "scan", "review"}
 MAP_TOKENS = 8000
 
 
@@ -46,13 +56,16 @@ class State(TypedDict, total=False):
     budget: Budget
     embedding_budget: Budget
     files: list[SourceFile]
-    texts: dict[str, str]
+    texts: dict[str, str]  # without secrets
     facts: dict[str, FileFacts]
     edges: list[Edge]
     routes: list[FullRoute]
     ranked: list[RankedFile]
     chunks: list[tuple[int, Chunk]]
     notes: dict[str, str]
+    secrets: list[Finding]
+    scanned: list[Finding]
+    scanners: list[ScannerReport]
 
 
 @dataclass
@@ -84,9 +97,21 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
 
     def run_download(state: State) -> Outcome:
         files = download(state["url"], state["sha"])
-        save_files(db, state["analysis_id"], files)
-        texts = {file.path: file.text for file in files if file.text is not None}
-        return Outcome(f"{len(texts)} files read, {len(files) - len(texts)} skipped", {"files": files, "texts": texts})
+        read = sum(file.text is not None for file in files)
+        return Outcome(f"{read} files read, {len(files) - read} skipped", {"files": files})
+
+    def run_secrets(state: State) -> Outcome:
+        """Nothing is saved before this, so a secret never reaches the database."""
+        raw = {file.path: file.text for file in state["files"] if file.text is not None}
+        texts, secrets, gitleaks = hide_secrets(raw)
+        for file in state["files"]:
+            file.text = texts.get(file.path)
+        save_files(db, state["analysis_id"], state["files"])
+        detail = f"{count(len(secrets), 'line')} with a possible secret, hidden from here on"
+        if gitleaks.status != "done":
+            detail += f". Gitleaks: {gitleaks.detail}"
+        update = {"texts": texts, "secrets": secrets, "scanners": [gitleaks]}
+        return Outcome(detail, update, "partial" if gitleaks.status == "failed" else "done")
 
     def run_parse(state: State) -> Outcome:
         parsed = {path: parse_file(path, text) for path, text in state["texts"].items()}
@@ -157,25 +182,54 @@ def build_pipeline(db: Database, router: LlmRouter, vectors: VectorStore):
             detail += f". Left out {without_box} to files that are not on the diagram"
         return Outcome(detail)
 
+    def run_scan(state: State) -> Outcome:
+        code = {path: text for path, text in state["texts"].items() if not is_test(path)}
+        findings, reports = run_scanners(code)
+        scanned, scanners = [*state["secrets"], *findings], [*state["scanners"], *reports]
+        # Shown until the review is ready, and kept if the review fails.
+        result = describe_review(scanned, scanners, Review(not_reviewed=list(state["facts"])), state["texts"])
+        db.save_artifact(state["analysis_id"], "review", json.dumps(result))
+        detail = ". ".join(f"{report.name}: {report.detail}" for report in reports)
+        failed = any(report.status == "failed" for report in reports)
+        return Outcome(detail, {"scanned": scanned, "scanners": scanners}, "partial" if failed else "done")
+
+    def run_review(state: State) -> Outcome:
+        ids, scanned, texts = assign_file_ids(state["ranked"]), state.get("scanned", state["secrets"]), state["texts"]
+        review = review_code(router, state["budget"], ids, state["facts"], state["edges"], texts, scanned)
+        result = describe_review(scanned, state["scanners"], review, texts)
+        db.save_artifact(state["analysis_id"], "review", json.dumps(result))
+        read = len(review.reviewed) + len(review.partly_reviewed)
+        detail = f"{count(len(review.findings), 'problem')} reported in {count(read, 'file')}"
+        if review.dropped:
+            detail += f". Dropped {review.dropped.total()} without exact evidence"
+        if review.problem:
+            return Outcome(f"{detail}. {review.problem}", status="partial" if read else "failed")
+        return Outcome(detail)
+
     explain = StateGraph(State)
     explain.add_node("notes", stage("notes", run_notes))
     explain.add_node("summary", stage("summary", run_summary))
     explain.add_edge(START, "notes")
     explain.add_edge("notes", "summary")
-    explain.add_edge("summary", END)
     explain.add_node("architecture", stage("architecture", run_architecture))
     explain.add_edge("notes", "architecture")
-    explain.add_edge("architecture", END)
+    explain.add_node("scan", stage("scan", run_scan))
+    explain.add_node("review", stage("review", run_review))
+    explain.add_edge("notes", "scan")  # not beside the notes: the summary would then wait for a slow scan
+    explain.add_edge(["summary", "architecture", "scan"], "review")
+    explain.add_edge("review", END)
 
     graph = StateGraph(State)
     graph.add_node("download", stage("download", run_download))
+    graph.add_node("secrets", stage("secrets", run_secrets))
     graph.add_node("parse", stage("parse", run_parse))
     graph.add_node("map", stage("map", run_map))
     graph.add_node("index", stage("index", run_index))
     graph.add_node("vectors", stage("vectors", run_vectors))
     graph.add_node("explain", explain.compile())
     graph.add_edge(START, "download")
-    graph.add_edge("download", "parse")
+    graph.add_edge("download", "secrets")
+    graph.add_edge("secrets", "parse")
     graph.add_edge("parse", "map")
     graph.add_edge("map", "index")
     graph.add_edge("index", "vectors")

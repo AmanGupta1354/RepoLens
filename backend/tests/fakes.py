@@ -16,7 +16,7 @@ def vector_for(text):
 
 
 class FakeModels:
-    """Set .notes, .summary, .architecture or .chat to change an answer. An httpx.Response is sent as it is."""
+    """Set .notes, .summary, .architecture, .review or .chat to change an answer. An httpx.Response is sent as it is."""
 
     def __init__(self, settings):
         self.names = {model.id: name for name, model in settings.config.models.items()}
@@ -42,6 +42,7 @@ class FakeModels:
                 ],
             }
         )
+        self.review = lambda user: '{"findings": []}'
         self.chat = lambda user: "It adds one [app/tools.py:1-2]."
 
     def client(self):
@@ -60,7 +61,10 @@ class FakeModels:
             del data[-1]["index"]  # Gemini leaves out the index when it is 0
             return httpx.Response(200, json={"object": "list", "model": "m", "data": data})
         system, user = body["messages"][0]["content"], body["messages"][1]["content"]
-        kinds = {"what each one is for": "notes", "overview of a code": "summary", "architecture diagram": "architecture"}
+        kinds = {
+            "what each one is for": "notes", "overview of a code": "summary",
+            "architecture diagram": "architecture", "find real defects": "review",
+        }  # fmt: skip
         kind = next((kind for words, kind in kinds.items() if words in system), "chat")
         answer = getattr(self, kind)(user)
         return answer if isinstance(answer, httpx.Response) else reply(answer)

@@ -53,6 +53,7 @@ class Model(StrictModel):
     each_text_is_a_request: bool = False  # Gemini counts every text in a batch against its limits
     max_texts: int | None = None  # embed at most this many per repository, to save daily quota
     thinking_tokens: int = Field(default=0, ge=0)  # extra output room for hidden reasoning
+    follows_schema: bool = False  # the provider can force valid JSON; set it only after testing the model
     silence_seconds: int = Field(default=45, gt=0)  # give up after this long without a word
 
 

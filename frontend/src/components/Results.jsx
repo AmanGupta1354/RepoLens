@@ -6,12 +6,14 @@ import CodePane from './CodePane.jsx'
 import FileList from './FileList.jsx'
 import Overview from './Overview.jsx'
 import Progress, { LABELS } from './Progress.jsx'
+import Review from './Review.jsx'
 import Tabs from './Tabs.jsx'
 
 const TABS = [
   ['overview', 'Overview'],
   ['files', 'Files'],
   ['architecture', 'Architecture'],
+  ['review', 'Review'],
   ['chat', 'Chat'],
 ]
 const isOver = (stage) => stage.status !== 'waiting' && stage.status !== 'running'
@@ -139,6 +141,9 @@ export default function Results({ analysisId, onRestart, onRetry }) {
                 {tab === 'architecture' && ( // drawn on the first visit, because Mermaid is a large download
                   <Architecture diagram={analysis.architecture} stage={stage('architecture')} running={running} open={open} onOpen={setOpen} />
                 )}
+              </div>
+              <div {...panel('review')} className="min-h-0 flex-1 overflow-y-auto">
+                <Review review={analysis.review} stage={stage('review')} running={running} open={open} onOpen={setOpen} />
               </div>
               <div {...panel('chat')} className={tab === 'chat' ? 'flex min-h-0 flex-1 flex-col' : ''}>
                 {chatReady ? (

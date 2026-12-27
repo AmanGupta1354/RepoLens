@@ -16,11 +16,12 @@ from repolens.ingest.git_fetch import IngestError
 from repolens.ingest.github_url import InvalidRepoUrl, parse_github_url
 from repolens.llm.prompting import prompt_files_hash
 from repolens.pipeline.graph import STAGES
+from repolens.review.workspace import installed_tools
 from repolens.settings import ROOT
 
 router = APIRouter(prefix="/api/analyses")
 
-PIPELINE_VERSION = "3"  # raise this when the analysis changes, so old results are not reused
+PIPELINE_VERSION = "5"  # raise this when the analysis changes, so old results are not reused
 POLL_SECONDS = 0.3
 KEEP_ALIVE_SECONDS = 15
 
@@ -36,7 +37,8 @@ class StartedAnalysis(BaseModel):
 
 def config_hash() -> str:
     config = (ROOT / "config.yaml").read_bytes().replace(b"\r\n", b"\n")
-    return hashlib.sha256(PIPELINE_VERSION.encode() + config + prompt_files_hash().encode()).hexdigest()[:16]
+    tools = ",".join(installed_tools())  # so installing a scanner leads to a new analysis
+    return hashlib.sha256(f"{PIPELINE_VERSION} {tools} {prompt_files_hash()}".encode() + config).hexdigest()[:16]
 
 
 def load_progress(db: Database, analysis_id: str) -> dict:
@@ -82,6 +84,7 @@ def get_analysis(analysis_id: str, request: Request) -> dict:
         "files": db.files(analysis_id),
         "summary": artifact("summary"),
         "architecture": artifact("architecture"),
+        "review": artifact("review"),
         "usage": db.model_usage(analysis_id),
     }
 

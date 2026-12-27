@@ -2,6 +2,7 @@ import { Check, Circle, CircleAlert, LoaderCircle, X } from 'lucide-react'
 
 export const LABELS = {
   download: 'Download the repository',
+  secrets: 'Find and hide secrets',
   parse: 'Read functions, classes and imports',
   map: 'Connect and rank the files',
   index: 'Make the code searchable by words',
@@ -9,6 +10,8 @@ export const LABELS = {
   notes: 'Describe the main files',
   summary: 'Write the overview',
   architecture: 'Draw the architecture',
+  scan: 'Run the code scanners',
+  review: 'Review the main files',
 }
 const ICONS = {
   waiting: <Circle size={16} className="text-line-dark" />,

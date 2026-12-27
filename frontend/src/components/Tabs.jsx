@@ -14,7 +14,7 @@ export default function Tabs({ tabs, selected, onSelect }) {
   }
 
   return (
-    <div role="tablist" aria-label="Results" onKeyDown={onKeyDown} className="flex gap-6 border-b border-line px-6">
+    <div role="tablist" aria-label="Results" onKeyDown={onKeyDown} className="flex gap-3 overflow-x-auto overflow-y-hidden border-b border-line px-6 sm:gap-6">
       {tabs.map(([key, label]) => (
         <button
           key={key}
@@ -28,7 +28,7 @@ export default function Tabs({ tabs, selected, onSelect }) {
           aria-controls={`panel-${key}`}
           tabIndex={selected === key ? 0 : -1}
           onClick={() => onSelect(key)}
-          className={`-mb-px min-h-11 border-b-2 ${
+          className={`min-h-11 shrink-0 border-b-2 ${
             selected === key ? 'border-primary font-semibold' : 'border-transparent text-secondary-dark hover:text-ink'
           }`}
         >

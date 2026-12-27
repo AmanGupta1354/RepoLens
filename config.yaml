@@ -22,11 +22,17 @@ providers:
 models:
   kimi: { provider: nvidia, id: moonshotai/kimi-k3.1-pro, thinking_tokens: 4000 }
   glm: { provider: nvidia, id: z-ai/glm-5.3-flash, thinking_tokens: 4000 }
-  nemotron: { provider: nvidia, id: nvidia/nemotron-3.5-super-vl-120b-a12b, thinking_tokens: 4000 }
+  nemotron:
+    provider: nvidia
+    id: nvidia/nemotron-3.5-super-vl-120b-a12b
+    params: { chat_template_kwargs: { enable_thinking: true }, reasoning_budget: 2000 }   # without a limit it thought for 100 s
+    thinking_tokens: 3000
+    follows_schema: true           # tested; see Model in settings.py
   nemotron_fast:                   # the same model without hidden reasoning, for writing jobs
     provider: nvidia
     id: nvidia/nemotron-3.5-super-vl-120b-a12b
     params: { chat_template_kwargs: { enable_thinking: false } }
+    follows_schema: true
   hydrogen:
     provider: gemini
     id: gemini-4-hydrogen
@@ -38,6 +44,7 @@ models:
     id: gemini-3.5-flash-lite
     limits: { rpm: 15, rpd: 500, tpm: 250000 }
     thinking_tokens: 1000
+    follows_schema: true
   gpt_oss:
     provider: groq
     id: openai/gpt-oss-120b
