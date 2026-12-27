@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, test, vi } from 'vitest'
+import { problems } from './accessibility.js'
 import Architecture from './components/Architecture.jsx'
 import { draw } from './components/Diagram.jsx'
 
@@ -83,14 +84,14 @@ test('the code on show is marked in the diagram and in the list', async () => {
   const { container } = show({ open: { path: 'app/main.py', start: 9, end: 9 } })
   expect((await part(container, 'L_F1_F2_0')).hasAttribute('data-open')).toBe(true)
   expect((await part(container, 'L_F2_F3_0')).hasAttribute('data-open')).toBe(false)
-  expect(screen.getByRole('button', { name: 'Open app/main.py, line 9' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('button', { name: 'Open app/main.py:9' }).getAttribute('aria-pressed')).toBe('true')
 })
 
 test('the list still works when the picture cannot be drawn', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const { onOpen } = show({ diagram: { ...diagram, mermaid: 'flowchart TB\n  F1 --' } })
   expect((await screen.findByRole('alert')).textContent).toContain('could not draw')
-  fireEvent.click(screen.getByRole('button', { name: 'Open app/orders.py, line 20' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Open app/orders.py:20' }))
   expect(onOpen).toHaveBeenCalledWith({ path: 'app/orders.py', start: 20, end: 20 })
   vi.restoreAllMocks()
 })
@@ -119,4 +120,10 @@ test('says why there is no diagram', () => {
   cleanup()
   show({ diagram: null, stage: { status: 'done', detail: 'No links between code files were found' } })
   expect(screen.getByText('There is no diagram for this repository.')).toBeTruthy()
+})
+
+test('the architecture has no accessibility problems', async () => {
+  const { container } = show()
+  await part(container, 'F1')
+  expect(await problems()).toEqual([])
 })

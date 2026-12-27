@@ -25,7 +25,7 @@ export default function UrlForm({ onSubmit, busy, error }) {
           spellCheck="false"
           aria-invalid={Boolean(error)}
           aria-describedby={error ? 'url-error' : 'url-note'}
-          className="min-h-11 min-w-0 flex-1 rounded border border-secondary bg-white px-3 font-mono text-sm"
+          className="min-h-11 min-w-0 flex-1 rounded border border-secondary bg-white px-3 font-mono text-sm placeholder:text-secondary-dark"
         />
         <button
           type="submit"

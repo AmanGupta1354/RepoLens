@@ -146,7 +146,7 @@ def verify_findings(
             return Check(reason="the limit for one analysis was reached first"), str(error)
         except AllModelsFailed as error:
             return Check(reason="no other model answered"), str(error)
-        return to_check(reply.data, reply.model, shown, texts), None
+        return to_check(reply.data, router.public_name(reply.model), shown, texts), None
 
     with ThreadPoolExecutor(PARALLEL_CALLS) as pool:
         checks: list[Future] = []

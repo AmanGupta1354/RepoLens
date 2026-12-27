@@ -9,6 +9,12 @@ export default function CodePane({ analysisId, target, onClose }) {
   const [error, setError] = useState(null)
   const [range, setRange] = useState(null)
   const firstLine = useRef(null)
+  const closeButton = useRef(null)
+
+  // On a small screen this covers the page, so the keyboard and screen readers have to move here too.
+  useEffect(() => {
+    if (window.matchMedia?.('(max-width: 1023px)').matches) closeButton.current.focus()
+  }, [])
 
   useEffect(() => {
     let current = true // ignore a slow answer for a file the user has already left
@@ -44,7 +50,7 @@ export default function CodePane({ analysisId, target, onClose }) {
   return (
     <section aria-label={`Contents of ${path}`} className="fixed inset-0 z-10 flex min-h-0 min-w-0 flex-col bg-paper lg:static">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 pr-4 pl-2">
-        <button type="button" onClick={onClose} aria-label="Close this file" className="inline-flex size-11 shrink-0 items-center justify-center text-primary hover:bg-line/60 lg:size-9">
+        <button ref={closeButton} type="button" onClick={onClose} aria-label="Close this file" className="inline-flex size-11 shrink-0 items-center justify-center text-primary hover:bg-line/60 lg:size-9">
           <X aria-hidden="true" size={18} />
         </button>
         <h2 className="min-w-0 flex-1 basis-56 font-mono text-sm font-normal break-all">{path}</h2>

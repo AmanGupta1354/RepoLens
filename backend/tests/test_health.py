@@ -15,5 +15,5 @@ def test_health_reports_providers_without_leaking_keys(make_settings):
     assert response.status_code == 200
     assert providers["groq"]["usable"] is True
     assert providers["nvidia"]["reason"] == "NVIDIA_API_KEY is not set in .env"
-    assert providers["ollama"]["reason"] == "disabled in config.yaml"
+    assert (providers["ollama"]["reason"], providers["ollama"]["enabled"]) == ("disabled in config.yaml", False)
     assert "fake-groq-key" not in response.text

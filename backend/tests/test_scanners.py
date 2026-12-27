@@ -202,3 +202,9 @@ def test_a_broken_gitleaks_is_reported_and_known_formats_are_still_hidden(fake_t
 
 def test_a_leak_never_shows_its_value_when_printed():
     assert "hunter2" not in repr(secrets.Leak("a", 1, 1, "rule", "hunter2"))
+
+
+def test_a_finding_ends_at_the_last_line_of_the_file():
+    hit = scanners.Hit("f0.py", 1, 3, "X1", "Too wide", "low", "bug")  # some scanners also count the end of the file
+    found = scanners.to_finding("Semgrep", hit, "a.py", "one\ntwo\n")
+    assert (found.start, found.end, found.quote) == (1, 2, "one\ntwo")

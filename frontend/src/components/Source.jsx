@@ -14,12 +14,12 @@ export function SourceLink({ source, number, active, onOpen, full = false }) {
       type="button"
       onClick={() => onOpen(source)}
       title={source.path + lines(source)}
-      aria-label={`Open ${words(source)}`}
       aria-pressed={active}
-      className={`min-h-7 rounded-sm px-1 text-left font-mono text-xs break-all underline decoration-line-dark underline-offset-4 hover:decoration-primary ${
+      className={`relative min-h-7 rounded-sm px-1 text-left font-mono text-xs break-all underline decoration-line-dark underline-offset-4 hover:decoration-primary ${
         active ? 'bg-accent text-ink' : 'text-primary'
       }`}
     >
+      <span className="sr-only">Open</span>{' '}
       {number && `${number}. `}
       {(full ? source.path : shortPath(source.path)) + lines(source)}
     </button>

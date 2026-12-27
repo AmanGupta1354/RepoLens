@@ -280,7 +280,7 @@ def test_a_second_model_can_reject_a_finding(client, models):
     _, body = analyse(client)
     labels = {finding["label"]: finding["check"] for finding in body["review"]["findings"]}
     assert set(labels) == {"REJECTED", "DESIGN NOTE"} and body["status"] == "complete"
-    assert (labels["REJECTED"]["reason"], labels["REJECTED"]["model"]) == ("With 0 it fails.", "flash_lite_careful")
+    assert (labels["REJECTED"]["reason"], labels["REJECTED"]["model"]) == ("With 0 it fails.", "gemini-3.5-flash-lite")
     assert detail(body, "verify") == "1 of 1 finding checked by a second model, 1 rejected"
 
 
@@ -388,3 +388,26 @@ def test_a_restart_marks_lost_jobs_as_interrupted(database, settings):
 
 def test_other_host_names_are_refused(client):
     assert client.get("/api/health", headers={"host": "evil.com"}).status_code == 400
+
+
+def test_the_report_can_be_downloaded(client, models):
+    models.review = answer_about("app/tools.py", problem(quote=["2|     return x + 1"]))
+    analysis_id, _ = analyse(client)
+    response = client.get(f"/api/analyses/{analysis_id}/report.md")
+    assert response.status_code == 200 and response.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert response.headers["content-disposition"] == 'attachment; filename="someone-project-aaaaaaa.md"'
+    assert response.headers["x-content-type-options"] == "nosniff"
+    for part in ("# RepoLens report: project", "```mermaid\nflowchart TB", "#### [HIGH] [LIKELY]", "    return x + 1\n```"):
+        assert part in response.text
+
+
+def test_only_a_finished_analysis_has_a_report(client, monkeypatch):
+    assert client.get("/api/analyses/nope/report.md").status_code == 404
+
+    def broken(url, sha):
+        raise IngestError("Too big.")
+
+    monkeypatch.setattr(graph, "download", broken)
+    analysis_id, body = analyse(client)
+    assert body["status"] == "failed"
+    assert client.get(f"/api/analyses/{analysis_id}/report.md").status_code == 409

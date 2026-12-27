@@ -13,6 +13,7 @@ from repolens.ingest.file_filter import language_of
 from repolens.review.evidence import copy_lines
 from repolens.review.finding import Finding, Source
 from repolens.review.workspace import ScannerFailed, find_tool, plain_copies, run_tool
+from repolens.summary.sources import count_lines
 
 RULES = Path(__file__).with_name("rules.yaml")
 MAX_QUOTE_LINES = 8
@@ -119,7 +120,7 @@ SCANNERS: dict[str, tuple[Callable[[str, Path], list[Hit]], bool]] = {  # name -
 
 def quote_lines(text: str, start: int, end: int) -> tuple[int, str]:
     """Copy the lines a scanner points at. Return the last line too, because long ranges are cut."""
-    end = min(end, start + MAX_QUOTE_LINES - 1)
+    end = min(end, start + MAX_QUOTE_LINES - 1, count_lines(text))
     return end, copy_lines(text, start, end)
 
 

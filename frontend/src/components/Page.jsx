@@ -43,7 +43,7 @@ export default function Page({ sections, children }) {
       onClick={() => jump(id)}
       aria-current={isActive ? 'location' : undefined}
       title={title}
-      className={`block min-h-8 w-full border-l-2 py-1.5 pr-4 text-left text-sm break-words ${className} ${
+      className={`block min-h-8 w-full border-l-2 py-1.5 pr-4 text-left text-sm break-words focus-visible:-outline-offset-2 ${className} ${
         isActive ? 'border-primary font-semibold text-ink' : 'border-transparent text-secondary-dark hover:border-line-dark hover:text-ink'
       }`}
     >

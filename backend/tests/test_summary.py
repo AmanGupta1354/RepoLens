@@ -9,7 +9,7 @@ from repolens.db import Database
 from repolens.llm.budget import Budget
 from repolens.llm.router import LlmRouter
 from repolens.summary.notes import MAX_CALLS, TOKENS_PER_CALL, pack_files, write_notes
-from repolens.summary.sources import Place, Source, SourceBook
+from repolens.summary.sources import Place, Source, SourceBook, count_lines
 from repolens.summary.summary import Summary, SummaryRejected, check_summary, pick_documents, write_summary
 from test_limits import FakeClock
 
@@ -43,6 +43,11 @@ def router(settings, models, tmp_path):
 )
 def test_only_real_places_are_cited(source, expected):
     assert BOOK.check([source]) == expected
+
+
+@pytest.mark.parametrize(("text", "lines"), [("", 0), ("a", 1), ("a\n", 1), ("a\nb", 2), ("a\nb\n", 2), ("a\n\n", 2)])
+def test_the_break_at_the_end_does_not_start_another_line(text, lines):
+    assert count_lines(text) == lines
 
 
 def summary(**changes):
@@ -83,6 +88,16 @@ def test_the_model_sees_numbered_documents_inside_a_data_block(router, models):
     write_summary(router, Budget(5), "o/r", "F1 a.py", {"a.py": "F1"}, {"a.py": "x\ny\n", "README.md": "# Hi\nText"})
     user = models.requests[0][1]["messages"][1]["content"]
     assert "=== D1 README.md ===\n1| # Hi\n2| Text" in user and user.count("<repo-data id=") == 2
+
+
+def test_a_source_cannot_reach_past_the_last_line(router, models):
+    past, inside = ({"text": "Real.", "sources": [{"file": "D1", "start": 1, "end": end}]} for end in (3, 2))
+    models.summary = lambda user: summary(overview=[past, inside, inside]).model_dump_json()
+    result, _ = write_summary(router, Budget(5), "o/r", "", {}, {"README.md": "# Hi\nText\n"})
+    assert "3| " not in models.requests[0][1]["messages"][1]["content"]  # or the model would cite it
+    assert [one["sources"] for one in result["overview"][:2]] == [
+        [{"path": "README.md", "start": None, "end": None}], [{"path": "README.md", "start": 1, "end": 2}],
+    ]  # fmt: skip
 
 
 def test_files_are_packed_by_importance_and_the_rest_left_out():

@@ -15,6 +15,8 @@ async function request(path, options) {
   return body
 }
 
+export const getHealth = () => request('/api/health')
+
 export const startAnalysis = (url) =>
   request('/api/analyses', {
     method: 'POST',
@@ -23,6 +25,8 @@ export const startAnalysis = (url) =>
   })
 
 export const getAnalysis = (id) => request(`/api/analyses/${encodeURIComponent(id)}`)
+
+export const reportUrl = (id) => `/api/analyses/${encodeURIComponent(id)}/report.md`
 
 export const getFile = (id, path) =>
   request(`/api/analyses/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`)
@@ -38,13 +42,15 @@ export const askQuestion = (id, question) =>
 
 export const FINISHED = ['complete', 'partial', 'failed', 'interrupted']
 
-// Calls onProgress on every update. Returns a function that stops listening.
-export function followAnalysis(id, onProgress) {
+// Calls onProgress on every update, and onLost when the server is gone. The browser then tries again by itself.
+// Returns a function that stops listening.
+export function followAnalysis(id, onProgress, onLost) {
   const source = new EventSource(`/api/analyses/${encodeURIComponent(id)}/events`)
   source.addEventListener('progress', (event) => {
     const progress = JSON.parse(event.data)
     if (FINISHED.includes(progress.status)) source.close() // otherwise the browser reconnects
     onProgress(progress)
   })
+  source.addEventListener('error', onLost)
   return () => source.close()
 }

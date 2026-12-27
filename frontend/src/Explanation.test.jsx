@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { problems } from './accessibility.js'
 import Explanation from './components/Explanation.jsx'
 import Overview from './components/Overview.jsx'
 import Review from './components/Review.jsx'
@@ -36,7 +37,7 @@ test('every paragraph opens the lines it describes', () => {
   const onOpen = vi.fn()
   show({ onOpen })
   const part = within(screen.getByRole('heading', { name: 'How a price is made' }).closest('section'))
-  fireEvent.click(part.getByRole('button', { name: 'Open app/shop.py, lines 4 to 9' }))
+  fireEvent.click(part.getByRole('button', { name: 'Open app/shop.py:4-9' }))
   expect(onOpen).toHaveBeenCalledWith(place('app/shop.py', 4, 9))
   expect(screen.getByText(/it can still be wrong/)).toBeTruthy()
 })
@@ -172,4 +173,9 @@ test.each([
   expect(document.querySelectorAll('section[id]:not(section section)')).toHaveLength(sections)
   expect(seen.size).toBeGreaterThanOrEqual(sections)
   delete Element.prototype.scrollIntoView
+})
+
+test('the explanation has no accessibility problems', async () => {
+  show()
+  expect(await problems()).toEqual([])
 })

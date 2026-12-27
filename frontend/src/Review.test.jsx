@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { problems } from './accessibility.js'
 import Review from './components/Review.jsx'
 
 const finding = (id, extra = {}) => ({
@@ -53,8 +54,8 @@ test('a checked finding shows the second opinion without calling it a proof', ()
   expect(likely.getByText('Should work:').parentElement.textContent).toBe('Should work: x = 1')
   expect(likely.getByText(/not by running the code. Checked by hydrogen/)).toBeTruthy()
   expect(section('Not verified (1)').getByText('Problem R2')).toBeTruthy()
-  expect(likely.queryByRole('button', { name: 'Open app/tools.py, line 8' })).toBeNull() // already in the quote above
-  fireEvent.click(likely.getByRole('button', { name: 'Open app/main.py, line 3' }))
+  expect(likely.queryByRole('button', { name: 'Open app/tools.py:8' })).toBeNull() // already in the quote above
+  fireEvent.click(likely.getByRole('button', { name: 'Open app/main.py:3' }))
   expect(onOpen).toHaveBeenCalledWith({ path: 'app/main.py', start: 3, end: 3 })
   expect(document.body.textContent).not.toMatch(/confirmed problem|proven/i)
 })
@@ -139,4 +140,9 @@ test('text from the repository and the model stays text', () => {
   const { container } = show({ review: review({ findings: [finding('R1', { title: evil, explanation: evil, quote: evil, end: 7 })] }) })
   expect(container.querySelector('img')).toBeNull()
   expect(screen.getByRole('heading', { name: evil })).toBeTruthy()
+})
+
+test('the review has no accessibility problems', async () => {
+  show({ review: review({ findings: [finding('R1', { verified: true, check: check('holds') }), finding('R2'), finding('R3', { label: 'REJECTED', check: check('wrong') })] }) })
+  expect(await problems()).toEqual([])
 })

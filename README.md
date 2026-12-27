@@ -8,6 +8,8 @@ dependencies.
 
 > **Public repositories only:** free LLM providers may use submitted code.
 
+![The explanation of a repository on the left, and the code that a paragraph is based on, highlighted, on the right](docs/screenshot.jpg)
+
 ## Status
 
 RepoLens is being built in phases.
@@ -22,7 +24,7 @@ RepoLens is being built in phases.
 | 5 | Scanners, code review and evidence checks | Done |
 | 6 | A second model that tries to disprove each finding | Done |
 | 7 | Detailed explanation, page index and a question bar on every page | Done |
-| 8 | Interface polish and Markdown export | Planned |
+| 8 | Start page, Markdown report, keyboard and accessibility checks | Done |
 | 9 | Evaluation | Planned |
 
 ## Setup
@@ -100,7 +102,7 @@ because some free models are slow.
 python scripts/dev.py
 ```
 
-Open http://localhost:5173. Press Ctrl+C to stop.
+Open http://localhost:5173. The start page says if a key is missing. Press Ctrl+C to stop.
 
 ## What it does today
 
@@ -131,6 +133,10 @@ reports.
    to disprove it. It never sees the first model's explanation, because that would lead it to agree.
 11. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
    added. The model sees only those excerpts.
+
+12. **Report.** A finished analysis can be downloaded as one Markdown file with the overview, the diagram, the explanation, the
+   findings and the file notes. Its links lead to the exact lines on GitHub, at the commit that was read. Chat answers are not
+   included.
 
 The question box stays at the bottom of every tab, and the answers open above it. Long pages have an index: select a section
 to jump to it.
@@ -174,6 +180,8 @@ The same commit is not analysed twice. Results are stored in `data/` on your com
 - The scanners only read files. They get copies with made-up names, a minimal environment without your keys, and orders to
   ignore the settings and "ignore this line" comments of the repository, so a repository cannot switch them off.
 - Model output is shown without HTML, links or images. Diagram labels are escaped, and the finished drawing is sanitized.
+- In the downloaded report, everything that has a meaning in Markdown is escaped, so a model's text cannot add links, images,
+  headings or mentions.
 
 ### The model router
 
@@ -209,6 +217,8 @@ python scripts/try_router.py
   false alarms and accepted 4 or 5 of the 26. It kept 14 of 16 real bugs, and in one round it rejected a real one. Most of
   those bugs were planted, so expect worse on real code.
 - On larger repositories the 40 calls can run out before every finding is checked. The rest is marked as not verified.
+- The model calls and tokens on the page and in the report are only the new ones. Answers from the cache are not counted.
+- Accessibility was checked with [axe](https://github.com/dequelabs/axe-core) and with the keyboard, but not with a screen reader.
 - Routes defined by file location, such as in Next.js, are not detected.
 - With Gemini embeddings, only the 300 most important pieces are searchable by meaning, to save daily quota. Word search
   covers everything.

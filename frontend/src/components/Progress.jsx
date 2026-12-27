@@ -30,7 +30,7 @@ function seconds({ started_at: start, finished_at: end }) {
 
 export default function Progress({ stages }) {
   return (
-    <ol aria-label="Progress" className="divide-y divide-line border-y border-line" aria-live="polite">
+    <ol aria-label="Progress" className="max-w-4xl divide-y divide-line border-y border-line" aria-live="polite">
       {stages.map((stage) => (
         <li key={stage.name} className="flex flex-wrap items-center gap-x-3 py-2 text-sm">
           <span aria-hidden="true">{ICONS[stage.status]}</span>

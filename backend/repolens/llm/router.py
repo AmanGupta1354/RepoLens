@@ -122,6 +122,10 @@ class LlmRouter:
         # Two names can stand for one model with different settings, so compare the real IDs.
         return [name for name in config.roles[request.role] if config.models[name].id != avoided]
 
+    def public_name(self, name: str) -> str:
+        """The model's real name without its maker. The names in config.yaml mean nothing to a reader."""
+        return self.settings.config.models[name].id.split("/")[-1]
+
     def cache_key(self, name: str, request: LlmRequest, messages: Messages) -> str:
         model = self.settings.config.models[name]
         parts = [model.id, model.params, request.prompt_version, messages, request.max_output_tokens]

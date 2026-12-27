@@ -22,6 +22,11 @@ class Place:
     end: int | None = None
 
 
+def count_lines(text: str) -> int:
+    """A line break at the end of a file ends its last line. It does not start another one."""
+    return text.count("\n") + (text[-1:] not in ("", "\n"))
+
+
 def find_path(name: str, paths_by_id: dict[str, str]) -> str | None:
     """Accept a file ID, or the exact path of a file with an ID, because models sometimes write that instead."""
     name = name.strip("[]` ")

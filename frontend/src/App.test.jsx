@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { problems } from './accessibility.js'
 import App from './App.jsx'
 import { buildTree } from './fileTree.js'
 
@@ -44,7 +45,10 @@ beforeEach(() => {
   }))
   vi.stubGlobal('EventSource', class {
     constructor() { stream = this; this.close = vi.fn() }
-    addEventListener(_, listener) { this.send = (data) => listener({ data: JSON.stringify(data) }) }
+    addEventListener(type, listener) {
+      if (type === 'progress') this.send = (data) => listener({ data: JSON.stringify(data) })
+      else this.fail = listener
+    }
   })
 })
 afterEach(() => {
@@ -125,6 +129,62 @@ test('opens a file and highlights the chosen function', async () => {
   expect(highlighted()).toEqual([false, false, true, true])
 })
 
+test('closing the code returns the keyboard to where it was', async () => {
+  await openTab('Overview')
+  answers['/files/src/main.py'] = [200, source]
+  const link = screen.getByRole('button', { name: 'Open src/main.py:3-4' })
+  link.focus()
+  fireEvent.click(link)
+  fireEvent.change(await screen.findByLabelText('Go to a function or class'), { target: { value: '0' } })
+  const close = screen.getByRole('button', { name: 'Close this file' })
+  expect(document.activeElement).toBe(link) // beside the page, the code does not take the keyboard away
+  close.focus()
+  fireEvent.click(close)
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(document.activeElement).toBe(link)
+})
+
+test('on a small screen the keyboard moves to the code that covers the page', async () => {
+  vi.stubGlobal('matchMedia', (query) => ({ matches: query === '(max-width: 1023px)' }))
+  await openTab('Overview')
+  answers['/files/src/main.py'] = [200, source]
+  fireEvent.click(screen.getByRole('button', { name: 'Open src/main.py:3-4' }))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close this file' }))
+})
+
+test('the report can be downloaded only when the analysis has finished', async () => {
+  await openTab('Overview', { ...complete, status: 'running' })
+  expect(screen.queryByRole('link', { name: 'Download report' })).toBeNull()
+  cleanup()
+  await openTab('Overview', { ...complete, status: 'partial' })
+  const link = screen.getByRole('link', { name: 'Download report' })
+  expect(link.getAttribute('href')).toBe('/api/analyses/abc/report.md')
+  expect(link.hasAttribute('download')).toBe(true)
+})
+
+test('the window title names the repository', async () => {
+  await openTab('Overview')
+  expect(document.title).toBe('someone/project - RepoLens')
+  fireEvent.click(screen.getByRole('button', { name: 'New analysis' }))
+  expect(document.title).toBe('RepoLens')
+})
+
+test('says when the connection is lost, until it is back', async () => {
+  await openTab('Overview', { ...complete, status: 'running' })
+  await vi.waitFor(() => expect(stream.fail).toBeTruthy())
+  act(() => stream.fail())
+  expect(screen.getByRole('alert').textContent).toContain('connection to the RepoLens server was lost')
+  act(() => stream.send({ ...complete, status: 'running', files: undefined, summary: undefined }))
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('the steps are shown on request', async () => {
+  await openTab('Overview')
+  expect(screen.queryByRole('list', { name: 'Progress' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Steps' }))
+  expect(screen.getByRole('list', { name: 'Progress' }).textContent).toContain('Write the overview')
+})
+
 test('explains skipped files, and folders can be closed', async () => {
   await openFinished()
   answers['/files/logo.png'] = [200, { path: 'logo.png', text: null, skip_reason: 'binary or image', reasons: [], symbols: [] }]
@@ -152,7 +212,7 @@ test('buildTree nests folders and sorts by name', () => {
 test('a source in the overview opens the code at its lines', async () => {
   await openTab('Overview')
   answers['/files/src/main.py'] = [200, source]
-  const link = screen.getByRole('button', { name: 'Open src/main.py, lines 3 to 4' })
+  const link = screen.getByRole('button', { name: 'Open src/main.py:3-4' })
   fireEvent.click(link)
   await screen.findByRole('table')
   expect(highlighted()).toEqual([false, false, true, true])
@@ -242,7 +302,7 @@ test('an answer shows its sources, and a source opens the code', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Source 1: open src/main.py, lines 3 to 4' }))
   await screen.findByRole('table')
   expect(highlighted()).toEqual([false, false, true, true])
-  expect(screen.getByRole('list', { name: 'Sources' }).textContent).toBe('1. src/main.py:3-4')
+  expect(screen.getByRole('list', { name: 'Sources' }).textContent).toBe('Open 1. src/main.py:3-4')
 })
 
 test('a hostile answer cannot add HTML, links or images', async () => {
@@ -289,4 +349,28 @@ test('the architecture tab explains itself while the diagram is being made', asy
   await openTab('Architecture', { ...complete, status: 'partial', stages: failed, architecture: null })
   expect(screen.getByRole('tabpanel', { name: 'Architecture' }).textContent).toContain('No model answered.')
   expect(screen.getByText(/Not finished:/).textContent).toContain('draw the architecture')
+})
+
+test('no screen has accessibility problems', async () => {
+  answers['/chat'] = [200, [answered('It adds ⟦1⟧.')]]
+  answers['/files/src/main.py'] = [200, source]
+  await openTab('Overview')
+  fireEvent.click(screen.getByRole('button', { name: 'Open src/main.py:3-4' }))
+  await screen.findByRole('table')
+  await showAnswers()
+  expect(await problems()).toEqual([])
+  fireEvent.click(screen.getByRole('tab', { name: 'Files' }))
+  expect(await problems()).toEqual([])
+  cleanup()
+
+  answers['/api/analyses/abc'] = [200, { ...running, status: 'failed', error: 'Too big.' }]
+  render(<App />)
+  await screen.findByRole('alert')
+  expect(await problems()).toEqual([])
+})
+
+test('the keyboard can go straight to the question box', async () => {
+  await openTab('Overview')
+  fireEvent.click(screen.getByRole('button', { name: 'Go to the question box' }))
+  expect(document.activeElement).toBe(screen.getByLabelText('Question about this repository'))
 })

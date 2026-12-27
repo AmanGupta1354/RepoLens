@@ -123,7 +123,7 @@ def test_each_verdict_has_its_label(verify, verdict, label, verified):
     [checked] = [as_dict(1, one) for one in result.findings]
     assert (checked["label"], checked["verified"], result.problem) == (label, verified, None)
     assert checked["check"]["evidence"] == ({"path": "app/tools.py", "line": 2, "quote": "    return x / 0"},)
-    assert (checked["check"]["trigger"], checked["check"]["control"], checked["check"]["model"]) == ("x = 0", "x = 1", "flash_lite_careful")
+    assert (checked["check"]["trigger"], checked["check"]["control"], checked["check"]["model"]) == ("x = 0", "x = 1", "gemini-3.5-flash-lite")
 
 
 @pytest.mark.parametrize(
@@ -190,7 +190,7 @@ def test_the_author_never_checks_its_own_finding(verify):
     assert "nemotron" not in {name for name, _ in verify.models.requests}
     assert result.findings[0].check.reason == "no other model answered" and "No model could answer" in result.problem
     assert not result.findings[0].verified
-    assert verify([finding(model="kimi")]).findings[0].check.model == "nemotron"
+    assert verify([finding(model="kimi")]).findings[0].check.model == "nemotron-3.5-super-vl-120b-a12b"
 
 
 def test_when_the_calls_run_out_the_rest_stays_not_verified(verify):

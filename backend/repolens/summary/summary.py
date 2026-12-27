@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from repolens.llm.budget import Budget
 from repolens.llm.prompting import load_prompt, wrap_untrusted
 from repolens.llm.router import LlmRequest, LlmRouter
-from repolens.summary.sources import Source, SourceBook, find_path
+from repolens.summary.sources import Source, SourceBook, count_lines, find_path
 
 MAX_DOCUMENTS = 10
 README_CHARS = 8000
@@ -67,7 +67,7 @@ def write_summary(
     documents = []
     for path, file_id in document_ids.items():
         limit = README_CHARS if posixpath.basename(path).lower().startswith("readme") else MANIFEST_CHARS
-        lines = texts[path][:limit].split("\n")
+        lines = texts[path][:limit].removesuffix("\n").split("\n")
         body = "\n".join(f"{n}| {line}" for n, line in enumerate(lines, start=1))
         documents.append(f"=== {file_id} {path} ===\n{body}")
 
@@ -80,7 +80,7 @@ def write_summary(
     raw: Summary = router.ask(request, budget).data
 
     paths_by_id = {file_id: path for path, file_id in (ids | document_ids).items()}
-    line_counts = {path: texts[path].count("\n") + 1 for path in paths_by_id.values()}
+    line_counts = {path: count_lines(texts[path]) for path in paths_by_id.values()}
     return check_summary(raw, SourceBook(paths_by_id, line_counts))
 
 

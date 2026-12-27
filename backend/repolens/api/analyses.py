@@ -16,12 +16,13 @@ from repolens.ingest.git_fetch import IngestError
 from repolens.ingest.github_url import InvalidRepoUrl, parse_github_url
 from repolens.llm.prompting import prompt_files_hash
 from repolens.pipeline.graph import STAGES
+from repolens.report.markdown import write_report
 from repolens.review.workspace import installed_tools
 from repolens.settings import ROOT
 
 router = APIRouter(prefix="/api/analyses")
 
-PIPELINE_VERSION = "8"  # raise this when the analysis changes, so old results are not reused
+PIPELINE_VERSION = "10"  # raise this when the analysis changes, so old results are not reused
 POLL_SECONDS = 0.3
 KEEP_ALIVE_SECONDS = 15
 
@@ -71,10 +72,7 @@ async def start_analysis(body: NewAnalysis, request: Request, response: Response
     return StartedAnalysis(id=analysis_id, reused=False)
 
 
-@router.get("/{analysis_id}")
-def get_analysis(analysis_id: str, request: Request) -> dict:
-    db: Database = request.app.state.db
-
+def load_results(db: Database, analysis_id: str) -> dict:
     def artifact(name: str) -> dict | None:
         content = db.artifact(analysis_id, name)
         return json.loads(content) if content else None
@@ -88,6 +86,24 @@ def get_analysis(analysis_id: str, request: Request) -> dict:
         "review": artifact("review"),
         "usage": db.model_usage(analysis_id),
     }
+
+
+@router.get("/{analysis_id}")
+def get_analysis(analysis_id: str, request: Request) -> dict:
+    return load_results(request.app.state.db, analysis_id)
+
+
+@router.get("/{analysis_id}/report.md")
+def download_report(analysis_id: str, request: Request) -> Response:
+    analysis = load_results(request.app.state.db, analysis_id)
+    if analysis["status"] not in ("complete", "partial"):
+        raise HTTPException(409, "Only a finished analysis has a report.")
+    name = f"{analysis['owner']}-{analysis['name']}-{analysis['commit_sha'][:7]}.md"
+    return Response(
+        write_report(analysis),
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/{analysis_id}/events")

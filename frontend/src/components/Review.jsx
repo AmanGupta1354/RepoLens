@@ -20,7 +20,7 @@ function Quote({ finding }) {
   // The spaces that all lines start with only push the code out of view.
   const indent = Math.min(...lines.filter((line) => line.trim()).map((line) => line.search(/\S/)))
   return (
-    <pre tabIndex={0} aria-label="The code this is about" className="mt-2 overflow-x-auto border-l-2 border-line-dark py-1 pl-3 font-mono text-[13px] leading-5">
+    <pre tabIndex={0} role="group" aria-label="The code this is about" className="mt-2 overflow-x-auto border-l-2 border-line-dark py-1 pl-3 font-mono text-[13px] leading-5">
       {lines.map((line, index) => (
         <div key={index}>
           <span className="mr-4 inline-block min-w-6 text-right text-secondary-dark select-none">{finding.start + index}</span>

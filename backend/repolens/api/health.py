@@ -11,6 +11,7 @@ router = APIRouter()
 
 class ProviderHealth(BaseModel):
     name: str
+    enabled: bool
     usable: bool
     reason: str | None
 
@@ -26,6 +27,9 @@ def health(settings: Settings = Depends(get_settings)) -> Health:
     reasons = {name: settings.why_unusable(name) for name in settings.config.providers}
     return Health(
         status="ok",
-        providers=[ProviderHealth(name=n, usable=r is None, reason=r) for n, r in reasons.items()],
+        providers=[
+            ProviderHealth(name=n, enabled=settings.config.providers[n].enabled, usable=r is None, reason=r)
+            for n, r in reasons.items()
+        ],
         scanners=installed_tools(),
     )
