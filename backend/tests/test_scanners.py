@@ -79,14 +79,14 @@ def is_running(pid):
 
 def test_a_slow_scanner_is_stopped_with_everything_it_started(monkeypatch):
     monkeypatch.setattr(workspace, "TIMEOUT_SECONDS", 2)
-    child = "import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(25)'])"
+    child = "import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"
     with plain_copies({"a.py": "x"}) as (folder, _):
         note = folder.parent / "pid"
-        script = f"{child}; open({str(note)!r}, 'w').write(str(p.pid)); time.sleep(25)"
+        script = f"{child}; open({str(note)!r}, 'w').write(str(p.pid)); time.sleep(60)"
         started = time.monotonic()
         with pytest.raises(ScannerFailed, match="stopped after 2 seconds"):
             run_tool([sys.executable, "-c", script], folder)
-        assert time.monotonic() - started < 12
+        assert time.monotonic() - started < 8
         pid = int(note.read_text())
         for _ in range(30):
             if not is_running(pid):
