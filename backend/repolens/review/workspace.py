@@ -22,6 +22,7 @@ from repolens.settings import ROOT
 TOOLS = ROOT / ".venv-tools" / ("Scripts" if os.name == "nt" else "bin")
 WORK = ROOT / "data" / "scan"  # not the system's temporary folder: Semgrep cannot open its sockets in some of those
 TIMEOUT_SECONDS = 120
+KEPT_SUFFIXES = {".yaml", ".yml", ".tf", ".hcl"}  # Gitleaks has extra rules for these. All other files become .txt
 
 log = logging.getLogger("repolens.review")
 
@@ -49,7 +50,8 @@ def plain_copies(texts: dict[str, str]) -> Iterator[tuple[Path, dict[str, str]]]
         folder.mkdir()
         paths = {}
         for number, (path, text) in enumerate(texts.items()):
-            name = f"f{number}{PurePosixPath(path).suffix.lower() if language_of(path) else '.txt'}"
+            suffix = PurePosixPath(path).suffix.lower()
+            name = f"f{number}{suffix if language_of(path) or suffix in KEPT_SUFFIXES else '.txt'}"
             (folder / name).write_text(text, encoding="utf-8", newline="\n")
             paths[name] = path
         yield folder, paths

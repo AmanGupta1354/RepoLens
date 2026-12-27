@@ -180,6 +180,8 @@ python scripts/try_router.py
 - Calls on objects of unknown type are matched by name only and marked as uncertain.
 - The diagram shows the main parts, not everything. Its names and the words on its arrows are written by a model and are not
   checked, only the arrows are.
+- Gitleaks also guesses from names such as `token`, so it sometimes hides harmless code. That part of the line then reads
+  `[hidden secret]` in the review and the chat.
 - The review covers up to seven groups of files, about 80,000 tokens, most important first. The page lists the files that were
   not read. Tests are not reviewed.
 - Routes defined by file location, such as in Next.js, are not detected.

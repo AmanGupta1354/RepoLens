@@ -55,6 +55,13 @@ def run_gitleaks(texts: dict[str, str]) -> tuple[list[Leak], ScannerReport]:
     return found, ScannerReport("Gitleaks", "done", f"{count(len(found), 'report')} from {count(len(texts), 'file')}")
 
 
+def find_line(text: str, leak: Leak) -> int:
+    """Some rules report a whole block, such as a Kubernetes secret. Point at the line with the value in it."""
+    first = leak.secret.split("\n")[0]
+    numbered = enumerate(text.split("\n")[leak.start - 1 : leak.end], start=leak.start)
+    return next((number for number, line in numbered if first and first in line), leak.start)
+
+
 def hide_leak(text: str, leak: Leak) -> str:
     """Hide the value on its own lines, and everywhere else in the file if it is too long to be there by chance."""
     lines = text.split("\n")
@@ -70,13 +77,13 @@ def hide_leak(text: str, leak: Leak) -> str:
 def hide_secrets(texts: dict[str, str]) -> tuple[dict[str, str], list[Finding], ScannerReport]:
     """Return the texts without secrets, a finding for each line that had one, and how Gitleaks did."""
     leaks, report = run_gitleaks(texts)
-    places = {(leak.path, leak.start): f"Gitleaks {leak.rule}" for leak in leaks}
+    places = {(leak.path, find_line(texts[leak.path], leak)): f"Gitleaks {leak.rule}" for leak in leaks}
     safe = dict(texts)
     for path, text in texts.items():
         for match in SECRETS.finditer(text):
             places.setdefault((path, text.count("\n", 0, match.start()) + 1), "Key format check")
     # Two rules can report the same value. A long value may contain a short one, so the long ones go first.
-    different = {(leak.path, leak.start, leak.secret): leak for leak in leaks}.values()
+    different = {(leak.path, find_line(texts[leak.path], leak), leak.secret): leak for leak in leaks}.values()
     for leak in sorted(different, key=lambda leak: len(leak.secret), reverse=True):
         safe[leak.path] = hide_leak(safe[leak.path], leak)
     safe = {path: mask_secrets(text) for path, text in safe.items()}

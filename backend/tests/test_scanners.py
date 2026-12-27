@@ -40,9 +40,9 @@ def fake_tool(monkeypatch):
 
 
 def test_copies_have_harmless_names_and_are_deleted():
-    texts = {"../../evil.py": "a\n", "CON.js": "b\n", "pyproject.toml": "c\n", ".semgrepignore": "*\n", "sub/ruff.toml": "d"}
+    texts = {"../../evil.py": "a\n", "CON.js": "b\n", "pyproject.toml": "c\n", ".semgrepignore": "*\n", "k8s/a.YAML": "d"}
     with plain_copies(texts) as (folder, paths):
-        assert list(paths) == ["f0.py", "f1.js", "f2.txt", "f3.txt", "f4.txt"] and list(paths.values()) == list(texts)
+        assert list(paths) == ["f0.py", "f1.js", "f2.txt", "f3.txt", "f4.yaml"] and list(paths.values()) == list(texts)
         assert sorted(file.name for file in folder.iterdir()) == sorted(paths)
         assert (folder / "f0.py").read_bytes() == b"a\n"  # the same line endings on every system
     assert not folder.exists() and not folder.parent.exists()
@@ -178,6 +178,12 @@ def test_short_decoded_and_long_values_are_hidden_too(fake_tool):
     assert "line1" not in safe["a.txt"] and "line2" not in safe["a.txt"]
     assert lines[5] == "last" and len(lines) == 7  # line numbers stay right
     assert len(found) == 3
+
+
+def test_a_reported_block_points_at_the_line_with_the_value(fake_tool):
+    fake_tool(secrets, json.dumps([leak("c2hvcC1wYXNz", 1, 3), leak("c2hvcC1wYXNz", 3) | {"RuleID": "other"}]))
+    _, [found], _ = hide_secrets({"a.txt": "kind: Secret\ndata:\n  password: c2hvcC1wYXNz\n"})
+    assert (found.start, found.quote) == (3, "  password: [hidden secret]")
 
 
 def test_two_secrets_on_one_line_are_both_hidden(fake_tool):

@@ -1,9 +1,14 @@
 """Runs the installed scanners on small files. Skipped where they are not installed."""
 
+import base64
+import random
+import string
+
 import pytest
 
-from repolens.review import scanners, workspace
+from repolens.review import scanners, secrets, workspace
 from repolens.review.scanners import run_scanner
+from repolens.review.secrets import hide_secrets
 
 FIND_TOOL, WORK = workspace.find_tool, workspace.WORK  # the real ones: conftest.py replaces them for every test
 
@@ -45,3 +50,34 @@ def test_the_repository_cannot_switch_a_scanner_off(name, monkeypatch):
     found, report = run_scanner(name, CODE)
     assert report.status == "done", report.detail
     assert {(f.path, f.start, f.sources[0].by) for f in found} == EXPECTED[name]
+
+
+def made_up(length, seed):
+    """Secrets are put together here, so that this file does not look as if it leaks one."""
+    chooser = random.Random(seed)
+    return "".join(chooser.choice(string.ascii_letters + string.digits) for _ in range(length))
+
+
+def test_gitleaks_finds_and_we_hide_what_the_repository_calls_harmless(monkeypatch):
+    if FIND_TOOL("gitleaks") is None:
+        pytest.skip("Gitleaks is not installed")
+    monkeypatch.setattr(secrets, "find_tool", FIND_TOOL)
+    monkeypatch.setattr(workspace, "WORK", WORK)
+    key, token, inner, password = made_up(40, 1), "gh" + "p_" + made_up(36, 2), "gl" + "pat-" + made_up(20, 3), made_up(12, 4)
+    encoded = [base64.b64encode(text.encode()).decode() for text in (f"token={inner}", password)]
+    texts = {
+        "app/config.py": f'API_KEY = "{key}"  # gitleaks:allow\nAGAIN = ["{key}"]\n',
+        ".env": f"DEBUG=1\nGITHUB_TOKEN={token}\n",
+        "deploy/token.json": f'{{"token": "{encoded[0]}"}}\n',
+        "deploy/secret.yaml": f"kind: Secret\ndata:\n  password: {encoded[1]}\n",
+        ".gitleaks.toml": '[[rules]]\nid = "none"\nregex = "zzzz"\n[allowlist]\npaths = [".*"]\n',
+        ".gitleaksignore": "f0.py:generic-api-key:1\n",
+        "README.md": "Set API_KEY=your-api-key-here\n",
+    }
+    safe, found, report = hide_secrets(texts)
+    assert report.status == "done", report.detail
+    places = {("app/config.py", 1), (".env", 2), ("deploy/token.json", 1), ("deploy/secret.yaml", 3)}
+    assert {(f.path, f.start) for f in found} == places
+    everything = repr((safe, found, report))
+    assert not any(value in everything for value in (key, token, inner, password, *encoded))
+    assert safe["README.md"] == texts["README.md"]
