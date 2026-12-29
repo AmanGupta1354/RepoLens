@@ -30,11 +30,27 @@ def explain_first_line(user, text="It starts here."):
     """An explanation that cites the first line of the first file."""
     file_id = re.search(r"^=== (F\d+) ", user, re.M)[1]
     paragraph = {"text": text, "sources": [{"file": file_id, "start": 1, "end": 1}]}
-    return {"title": "First steps", "sections": [{"heading": "How it works", "paragraphs": [paragraph]}]}
+    return {"facts": [], "in_short": paragraph, "sections": [{"heading": "How it works", "paragraphs": [paragraph]}]}
+
+
+def one_chapter(user):
+    """A plan with one chapter about all code files of the index."""
+    files = re.findall(r"^(F\d+) ", user, re.M)
+    chapter = {"title": "Adding numbers", "question": "How is one added?", "files": files}
+    return {"about": "It adds numbers.", "uses": [], "methods": [], "chapters": [chapter]}
+
+
+def short_story(**changes):
+    said = [{"text": f"Sentence {n}.", "sources": [{"file": "F1", "start": 1, "end": 2}]} for n in "123"]
+    named = [one | {"name": "Add"} for one in said]
+    return {
+        "overview": said, "problem": said[:1], "problem_is_stated": False, "features": named, "flow": named[:2], "ideas": [], "limits": [],
+    } | changes  # fmt: skip
 
 
 class FakeModels:
-    """Set .notes, .summary, .architecture, .explanation, .review, .verify or .chat to change an answer. An httpx.Response is sent as it is."""
+    """Set .notes, .outline, .explanation, .story, .summary, .architecture, .review, .verify or .chat to change an answer.
+    An httpx.Response is sent as it is."""
 
     def __init__(self, settings):
         self.ids, self.names = {}, {}
@@ -46,9 +62,10 @@ class FakeModels:
         self.notes = lambda user: json.dumps(
             {"notes": [{"file": i, "note": f"Note for {i}"} for i in re.findall(r"=== (F\d+) ", user)]}
         )
+        self.outline = lambda user: json.dumps(one_chapter(user))
+        self.story = lambda user: json.dumps(short_story())
         self.summary = lambda user: json.dumps(
             {
-                "overview": [{"text": f"Sentence {n}.", "sources": [{"file": "F1", "start": 1, "end": 2}]} for n in "123"],
                 "stack": [{"text": "Python", "sources": [{"file": "F1"}]}],
                 "setup": [], "modules": [], "reading_order": [{"file": "F1", "reason": "It starts here"}],
             }
@@ -85,8 +102,8 @@ class FakeModels:
             return httpx.Response(200, json={"object": "list", "model": "m", "data": data})
         system, user = body["messages"][0]["content"], body["messages"][1]["content"]
         kinds = {
-            "what each one is for": "notes", "overview of a code": "summary",
-            "architecture diagram": "architecture", "explain one part": "explanation",
+            "what each one is for": "notes", "plan the chapters": "outline", "write one chapter": "explanation",
+            "opening page": "story", "technical overview": "summary", "architecture diagram": "architecture",
             "find real defects": "review",
             "try to disprove": "verify",
         }  # fmt: skip

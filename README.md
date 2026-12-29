@@ -1,14 +1,15 @@
 # RepoLens
 
-Paste a public GitHub URL and understand the codebase: a cited summary, a file tree, an architecture diagram,
-a detailed explanation, a code review with evidence, and a chatbot that answers with file and line references.
+Paste a public GitHub URL and understand the project: what it does, which problem it solves and how it works, explained in
+chapters with links to the code. You also get an architecture diagram, a code review with evidence, and a chatbot that answers
+with file and line references.
 
 RepoLens runs on free LLM tiers and only ever **reads** code. It never runs a repository's code or installs its
 dependencies.
 
 > **Public repositories only:** free LLM providers may use submitted code.
 
-![The report of a repository: its files on the left, the architecture diagram in the middle with one affected part in red, and the chat on the right](docs/screenshot.jpg)
+![The report of a repository: the contents on the left, the summary of what the project does in the middle, and the chat on the right](docs/screenshot.jpg)
 
 ## Status
 
@@ -27,6 +28,7 @@ RepoLens is being built in phases.
 | 8 | Start page, Markdown report, keyboard and accessibility checks | Done |
 | 9 | Evaluation on repositories with known bugs | Done |
 | 10 | New interface: start page, live progress, report with chat beside it, cancel | Done |
+| 11 | Explanation by purpose: what the project does, why and how. Contents beside every page | Done |
 
 ## Setup
 
@@ -113,8 +115,8 @@ python scripts/dev.py --port 5180 --api-port 8020
 
 ## What it does today
 
-Steps 1 to 5 and the scanners in step 9 use no AI models. Without any keys you still get the file tree, the ranking and the scanner
-reports.
+Steps 1 to 5 and the scanners in step 9 use no AI models. Without any keys you still get the list of files, the ranking and the
+scanner reports.
 
 1. **Download.** Accepts only `https://github.com/owner/repo`. Files are read straight from Git's storage and never
    checked out, so hooks, submodules and symlinks in the repository have no effect. Limits: 100 MB, 3,000 readable
@@ -127,23 +129,27 @@ reports.
    with boosts for entry points, HTTP handlers and security-sensitive code.
 5. **Index.** The code is split into one piece per function or class and becomes searchable by words. The most important
    pieces also become searchable by meaning, using embeddings.
-6. **Overview.** A fast model describes each file in one sentence. A stronger model then writes the overview, the main
-   parts, the setup steps and a reading order.
+6. **Notes.** A fast model describes each important file in one sentence.
 7. **Architecture.** A model picks the files that matter most and suggests how they connect. RepoLens keeps an arrow only
    if it found that import, call or HTTP request in the code, and then writes the [Mermaid](https://mermaid.js.org)
    diagram itself. Select a box or an arrow to open the code behind it.
-8. **Explanation.** The groups of the diagram become up to five topics. For each one, a model gets the real code of its files
-   and describes how it works, step by step.
-9. **Review.** Ruff, Bandit and Semgrep scan copies of the files. Then a model reads the most important files in groups of
+8. **Explanation.** RepoLens collects the project's own words: its documents, and the sentences on its pages and in its messages.
+   From these, a model plans up to seven chapters by what people do with the project, and not by its folders. For each chapter,
+   a model gets the real code of its files and first lists the facts in it. Then it explains what happens, by which rules, with
+   the real values, and what is stored.
+9. **Summary.** It is written after the chapters and from them: what the project is, which problem it solves, what you can do with
+   it, how one typical use runs from beginning to end, the ideas behind it, and its limits. If the repository does not name the
+   problem itself, the page says that the model concluded it. A second call adds the main parts, the tools, the setup steps and a
+   reading order.
+10. **Review.** Ruff, Bandit and Semgrep scan copies of the files. Then a model reads the most important files in groups of
    linked files. For each function it must first write down what the function should do and what its lines really do, and it
    reports the differences. The most important groups are read twice, the second time by following one example through each
    function.
-10. **Second check.** Another model gets each finding and the code around it, including the functions that call it, and tries
+11. **Second check.** Another model gets each finding and the code around it, including the functions that call it, and tries
    to disprove it. It never sees the first model's explanation, because that would lead it to agree.
-11. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
+12. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
    added. The model sees only those excerpts.
-
-12. **Report.** A finished analysis can be downloaded as one Markdown file with the overview, the diagram, the explanation, the
+13. **Report.** A finished analysis can be downloaded as one Markdown file with the overview, the diagram, the explanation, the
    findings and the file notes. Its links lead to the exact lines on GitHub, at the commit that was read. Chat answers are not
    included.
 
@@ -152,11 +158,12 @@ reports.
 - **Start page.** Takes the address of a repository. "Sample report" opens a real analysis of RepoLens itself, saved as files, so
   it works without keys. Its chat is switched off.
 - **Progress page.** Shows the six steps live. The cards show real files of the repository, but not which file is being read at
-  that moment, because the backend reports progress per step. You can cancel, or read the summary as soon as it is ready. Otherwise
-  the report opens by itself.
-- **Report.** The files are on the left with the number of findings in each, the chat is on the right, and the tabs Summary,
-  Architecture, Explanation and Review are in the middle. Selecting a file shows only its findings. Selecting a citation opens the
-  code at the cited lines. On small screens the files and the chat open as drawers.
+  that moment, because the backend reports progress per step. You can cancel, or read the explanation and the summary as soon as they are
+  ready. Otherwise the report opens by itself.
+- **Report.** The tabs Summary, Architecture, Explanation, Review and Files are in the middle. The contents of the open tab are on
+  the left: a click jumps to that section, and the section you are reading is marked. The chat is on the right. Selecting a citation
+  opens the code at the cited lines. The Files tab lists all files with the number of findings in each. On small screens the
+  contents and the chat open as drawers.
 
 - **Themes.** The switch in the header has three places: light, eclipse and dark. The choice is remembered in your browser, and dark
   is the first one. Text has at least the contrast that WCAG AA asks for in all three.

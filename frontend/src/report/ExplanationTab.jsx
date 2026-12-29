@@ -4,6 +4,7 @@ import Page, { Missing, Section } from './Page.jsx'
 import { SourceLink } from './Source.jsx'
 import Statement from './Statement.jsx'
 
+// The model writes one chapter for each question that a newcomer has about the project.
 const topicId = (topic) => `explain-${topic + 1}`
 const partId = (topic, part) => `${topicId(topic)}-${part + 1}`
 
@@ -36,7 +37,7 @@ function Files({ topic, notes, open, onOpen }) {
 export default function ExplanationTab({ explanation, files, stage, running, open, onOpen }) {
   if (!explanation) {
     if (running && stage?.status !== 'failed' && stage?.status !== 'done') {
-      return <Missing waiting="The detailed explanation is written after the summary and the map. The other tabs already work." />
+      return <Missing waiting="The detailed explanation is being written, one chapter after another. That takes a few minutes." />
     }
     const title =
       stage?.status === 'done'
@@ -56,7 +57,7 @@ export default function ExplanationTab({ explanation, files, stage, running, ope
   return (
     <Page sections={sections}>
       <p className="prose muted small">
-        How each part of the system works, written by an AI model from the code itself. Every paragraph links to the lines it
+        How the project does what it does, written by an AI model from the code itself. Every paragraph links to the lines it
         describes, but it can still be wrong.
       </p>
       {missing.length > 0 && (
@@ -66,6 +67,16 @@ export default function ExplanationTab({ explanation, files, stage, running, ope
       )}
       {topics.map((topic, t) => (
         <Section key={t} id={topicId(t)} title={topic.name}>
+          {topic.question && <p className="prose muted">{topic.question}</p>}
+          {topic.in_short && (
+            <div className="lead">
+              <Statement sources={topic.in_short.sources} {...links}>
+                <p>
+                  <CodeText text={topic.in_short.text} />
+                </p>
+              </Statement>
+            </div>
+          )}
           <Files topic={topic} notes={notes} {...links} />
           {topic.sections.map((part, p) => (
             <section key={p} id={partId(t, p)} tabIndex={-1} className="subsection">

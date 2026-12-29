@@ -73,7 +73,8 @@ def analysis(text="Some text.", path="app/main.py", **changes):
             {"path": "logo.png", "language": None, "skip_reason": "binary or image", "note": None},
         ],
         "summary": {
-            "overview": [said], "stack": [said], "setup": [said], "modules": [said | {"name": text}],
+            "overview": [said], "problem": [said], "problem_is_stated": False, "limits": [said], "stack": [said], "setup": [said],
+            **{part: [said | {"name": text}] for part in ("features", "flow", "ideas", "modules")},
             "reading_order": [{"path": path, "reason": text}],
         },
         "architecture": {
@@ -81,7 +82,11 @@ def analysis(text="Some text.", path="app/main.py", **changes):
             "arrows": [{"source": "F1", "target": "F1", "label": text, "exact": False, "evidence": [edge, edge | {"kind": "http"}]}],
         },
         "explanation": {
-            "topics": [{"name": text, "files": [path], "sections": [{"heading": text, "paragraphs": [said]}]}], "missing": [text],
+            "topics": [
+                {"name": text, "question": text, "in_short": said, "files": [path],
+                 "sections": [{"heading": text, "paragraphs": [said]}]},
+            ],
+            "missing": [text],
         },
         "review": {
             "findings": [finding(label, ok, text, path=path) for label, ok in
@@ -187,6 +192,26 @@ def test_the_report_has_all_parts_and_says_how_it_was_made():
     assert "1 file read, 1 skipped." in report
 
 
+def test_the_overview_begins_with_what_and_why_and_ends_with_the_code():
+    body = analysis()
+    parts = [text for tag, text in headings(write_report(body)) if tag == "h3"]
+    assert parts[:9] == [
+        "The problem it solves", "What you can do with it", "How it works", "The ideas behind it", "Good to know",
+        "Main parts", "Built with", "Set it up", "Where to start reading",
+    ]  # fmt: skip
+    assert "The repository does not name this problem itself." in write_report(body)
+    body["summary"]["problem_is_stated"] = True
+    assert "does not name this problem" not in write_report(body)
+
+
+def test_an_older_explanation_without_short_answers_is_written():
+    body = analysis()
+    [topic] = body["explanation"]["topics"]
+    with_answer = write_report(body).count("Some text.")
+    del topic["in_short"], topic["question"]
+    assert write_report(body).count("Some text.") == with_answer - 1
+
+
 def test_what_is_uncertain_or_missing_is_said_beside_it():
     body = analysis()
     body["explanation"]["missing"] = ["Search", "Chat"]
@@ -247,7 +272,10 @@ def test_an_older_analysis_still_has_a_report():
     body["stages"] = [stage for stage in body["stages"] if stage["name"] not in ("explanation", "verify")]
     body["review"]["findings"] = [finding(verified=False)]
     del body["review"]["findings"][0]["check"]
+    for part in ("problem", "problem_is_stated", "features", "flow", "ideas", "limits"):
+        del body["summary"][part]
     report = write_report(body)
+    assert [text for tag, text in headings(report)[1:5]] == ["Overview", "Main parts", "Built with", "Set it up"]
     assert "## Explanation\n\nNot available. RepoLens did not have this part yet" in report
     assert "[HIGH] [LIKELY, not verified] It breaks." in report
 

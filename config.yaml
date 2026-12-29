@@ -92,9 +92,11 @@ models:
 roles:
   reviewer: [flash_lite_deep, nemotron, kimi, glm]         # on planted bugs, Nemotron reported far more false ones
   architect: [nemotron_fast, flash_lite, kimi, glm]
+  outline: [nemotron, flash_lite, kimi, glm]               # with hidden reasoning it plans and explains better, in twice the time
+  story: [nemotron, flash_lite, kimi, glm]
   summary: [nemotron_fast, flash_lite, kimi, glm]
   verifier: [nemotron, flash_lite_careful, hydrogen, glm]  # never the model that wrote the finding. Hydrogen and GLM often time out
-  explainer: [nemotron_fast, flash_lite, kimi, glm]
+  explainer: [nemotron, flash_lite, kimi, glm]
   file_notes: [flash_lite, nemotron_fast, glm]
   chat: [gpt_oss, flash_lite]
   embeddings: [nemotron_embed, gemini_embed, nomic_embed]

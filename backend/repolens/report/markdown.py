@@ -31,6 +31,7 @@ HOW = {  # how one file uses another
     "http": lambda place: f"requests {code(place['detail'])}",
 }
 TOO_OLD = "RepoLens did not have this part yet when it made this analysis. Analyse the repository again to get it."
+NOT_STATED = "The repository does not name this problem itself. It was concluded from what the project offers."
 Linker = Callable[..., str]
 
 
@@ -79,17 +80,31 @@ def write_header(analysis: dict, repo_url: str) -> list[str]:
 
 
 def write_overview(summary: dict, to: Linker) -> list[str]:
-    parts = [cited(item["text"], item["sources"], to) for item in summary["overview"]]
+    def texts(part: str) -> list[str]:  # older results lack some parts
+        return [
+            (f"**{plain(item['name'])}:** " if "name" in item else "") + cited(item["text"], item["sources"], to)
+            for item in summary.get(part, [])
+        ]
+
+    parts = texts("overview")
+    if problem := texts("problem"):
+        note = [] if summary["problem_is_stated"] else [NOT_STATED]
+        parts += ["### The problem it solves", *problem, *note]
+    for part, title, write in [
+        ("features", "What you can do with it", bullets),
+        ("flow", "How it works", numbered),
+        ("ideas", "The ideas behind it", bullets),
+        ("limits", "Good to know", bullets),
+        ("modules", "Main parts", bullets),
+        ("stack", "Built with", bullets),
+    ]:
+        if items := texts(part):
+            parts += [f"### {title}", write(items)]
+    parts += ["### Set it up", numbered(texts("setup")) or "The repository does not say how to install or run it."]
     if summary["reading_order"]:
         steps = [f"{to(step, full=True)}: {plain(step['reason'])}" for step in summary["reading_order"]]
         parts += ["### Where to start reading", numbered(steps)]
-    if summary["modules"]:
-        modules = [f"**{plain(item['name'])}:** {cited(item['text'], item['sources'], to)}" for item in summary["modules"]]
-        parts += ["### Main parts", bullets(modules)]
-    if summary["stack"]:
-        parts += ["### Built with", bullets([cited(item["text"], item["sources"], to) for item in summary["stack"]])]
-    steps = [cited(item["text"], item["sources"], to) for item in summary["setup"]]
-    return [*parts, "### Set it up", numbered(steps) or "The repository does not say how to install or run it."]
+    return parts
 
 
 def write_architecture(diagram: dict, to: Linker) -> list[str]:
@@ -116,6 +131,8 @@ def write_explanation(explanation: dict, to: Linker) -> list[str]:
     parts = []
     for topic in explanation["topics"]:
         parts.append(f"### {plain(topic['name'])}")
+        if in_short := topic.get("in_short"):  # older results have none
+            parts.append(cited(in_short["text"], in_short["sources"], to))
         for section in topic["sections"]:
             parts.append(f"#### {plain(section['heading'])}")
             parts += [cited(one["text"], one["sources"], to) for one in section["paragraphs"]]

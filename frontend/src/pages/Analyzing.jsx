@@ -110,6 +110,7 @@ export default function Analyzing() {
   }
 
   const running = status !== undefined && !isFinished(status)
+  const ready = analysis?.summary ? 'summary' : analysis?.explanation && 'explanation'
   return (
     <>
       <SiteHeader />
@@ -148,16 +149,16 @@ export default function Analyzing() {
           <aside className="progress" aria-label="Progress">
             <Steps progress={analysis} />
             <div className="progress-actions">
-              <button type="button" className="button" disabled={!analysis.summary} onClick={() => navigate(`/report/${id}`)}>
-                <BookOpenText aria-hidden="true" size={18} /> Read the summary
+              <button type="button" className="button" disabled={!ready} onClick={() => navigate(`/report/${id}?tab=${ready}`)}>
+                <BookOpenText aria-hidden="true" size={18} /> Read the {ready ?? 'explanation'}
               </button>
               {running && <Cancel id={id} onProblem={setProblem} />}
             </div>
             {running && (
               <p className="muted small">
-                {analysis.summary
-                  ? 'The summary is ready. The report opens by itself when everything is done.'
-                  : 'The summary comes first. The report opens by itself when everything is done.'}
+                {ready
+                  ? `The ${ready} is ready. The report opens by itself when everything is done.`
+                  : 'The explanation comes first, then the summary. The report opens by itself when everything is done.'}
               </p>
             )}
           </aside>

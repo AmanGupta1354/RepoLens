@@ -1,14 +1,15 @@
 """The analysis pipeline as a LangGraph graph. Each node calls plain functions from other modules.
 
-download -> secrets -> parse -> map -> index -+-> vectors --------------------------------------------+-> end
-                                              +-> notes -+-> summary ------+-> explanation -+-> verify -+
-                                                         +-> architecture -+-> review ------+
+download -> secrets -> parse -> map -> index -+-> vectors ---------------------------------------+-> end
+                                              +-> notes -+-> explanation --+-> summary -+-> verify -+
+                                                         +-> architecture -+-> review --+
                                                          +-> scan ---------+
 
 LangGraph waits for all parallel nodes before it takes the next step, so everything but the
-vectors forms a small graph of its own. Otherwise the summary would wait for the slow vectors.
-The explanation and the review come late: by then the router knows which models are down, and wastes
-no calls on them. The check comes last and gets all calls that are left.
+vectors forms a small graph of its own. Otherwise the texts would wait for the slow vectors.
+The summary comes after the explanation, because it is written from its chapters. The review comes late as
+well: by then the router knows which models are down, and wastes no calls on them. The check comes last and
+gets all calls that are left.
 """
 
 import json
@@ -23,7 +24,8 @@ from langgraph.graph import END, START, StateGraph
 from repolens.architecture.architect import DiagramRejected, draw_architecture, list_links
 from repolens.db import Database
 from repolens.explanation.explain import explain
-from repolens.explanation.topics import choose_code, topics_from_diagram, topics_from_folders
+from repolens.explanation.outline import plan_chapters
+from repolens.explanation.topics import choose_code, topics_from_folders
 from repolens.ingest.git_fetch import SourceFile, download
 from repolens.llm.budget import Budget, BudgetExhausted
 from repolens.llm.router import AllModelsFailed, LlmRouter
@@ -41,17 +43,18 @@ from repolens.review.verifier import verify_findings, why_not_checked
 from repolens.search.chunks import Chunk
 from repolens.search.index import index_meaning, index_words
 from repolens.search.vectors import VectorStore
+from repolens.summary.material import collect
 from repolens.summary.notes import write_notes
 from repolens.summary.summary import SummaryRejected, write_summary
 
 log = logging.getLogger("repolens")
 
 STAGES = [
-    "download", "secrets", "parse", "map", "index", "vectors", "notes", "summary", "architecture", "scan", "explanation",
+    "download", "secrets", "parse", "map", "index", "vectors", "notes", "explanation", "architecture", "scan", "summary",
     "review", "verify",
 ]  # fmt: skip
 # If one of these fails, the rest is still useful. Hiding secrets is not optional: nothing may continue without it.
-OPTIONAL = {"vectors", "notes", "summary", "architecture", "scan", "explanation", "review", "verify"}
+OPTIONAL = {"vectors", "notes", "explanation", "architecture", "scan", "summary", "review", "verify"}
 MAP_TOKENS = 8000
 
 
@@ -73,7 +76,7 @@ class State(TypedDict, total=False):
     ranked: list[RankedFile]
     chunks: list[tuple[int, Chunk]]
     notes: dict[str, str]
-    diagram: dict
+    chapters: list[dict]  # of the explanation
     secrets: list[Finding]
     scanned: list[Finding]
     scanners: list[ScannerReport]
@@ -174,18 +177,26 @@ def build_pipeline(
             return Outcome(f"{detail}. {problem}", {"notes": notes}, "partial" if notes else "failed")
         return Outcome(detail, {"notes": notes})
 
+    def name_of(state: State) -> str:
+        return state["url"].removeprefix("https://github.com/").removesuffix(".git")
+
     def repo_map_of(state: State) -> str:
         return build_repo_map(
             state["ranked"], state["facts"], state["edges"], state["routes"], MAP_TOKENS, state.get("notes")
         )
 
     def run_summary(state: State) -> Outcome:
-        repo = state["url"].removeprefix("https://github.com/").removesuffix(".git")
-        ids = assign_file_ids(state["ranked"])
-        summary, dropped = write_summary(router, state["budget"], repo, repo_map_of(state), ids, state["texts"])
+        material = collect(assign_file_ids(state["ranked"]), state["texts"])
+        summary, dropped, problem = write_summary(
+            router, state["budget"], name_of(state), repo_map_of(state), material, state.get("chapters", []), state["texts"]
+        )
         db.save_artifact(state["analysis_id"], "summary", json.dumps(summary))
-        count = sum(len(items) for items in summary.values())
-        return Outcome(f"{count} statements with a source" + (f", {dropped} without one dropped" if dropped else ""))
+        detail = f"{sum(len(part) for part in summary.values() if isinstance(part, list))} statements with a source"
+        if dropped:
+            detail += f", {dropped} without one dropped"
+        if problem:
+            return Outcome(f"{detail}. The technical part is missing. {problem}", status="partial")
+        return Outcome(detail)
 
     def run_architecture(state: State) -> Outcome:
         ids = assign_file_ids(state["ranked"])
@@ -201,29 +212,32 @@ def build_pipeline(
             detail += f". Dropped {not_in_code} that are not in the code"
         if without_box:
             detail += f". Left out {without_box} to files that are not on the diagram"
-        return Outcome(detail, {"diagram": diagram})
+        return Outcome(detail)
 
     def run_explanation(state: State) -> Outcome:
-        ranked = [file.path for file in state["ranked"]]
-        if "diagram" in state:
-            topics = topics_from_diagram(state["diagram"]["nodes"], state["texts"])
-        else:
-            topics = topics_from_folders(ranked)
-        code = choose_code(topics, ranked, state["edges"], state["texts"])
-        result = explain(router, state["budget"], topics, code, assign_file_ids(state["ranked"]), state["edges"])
-        if not result.topics and not result.missing:
+        ranked, ids = [file.path for file in state["ranked"]], assign_file_ids(state["ranked"])
+        if not any(state["texts"][path].strip() for path in ranked):
             return Outcome("No code files were found, so there is nothing to explain")
+        material = collect(ids, state["texts"])
+        try:
+            about, topics = plan_chapters(router, state["budget"], name_of(state), repo_map_of(state), material, ids)
+        except AllModelsFailed as error:
+            log.warning("No chapters were planned: %s", error)
+            about, topics = "", []
+        topics = topics or topics_from_folders(ranked)
+        code = choose_code(topics, ranked, state["edges"], state["texts"])
+        result = explain(router, state["budget"], topics, code, ids, state["edges"], about)
         if result.topics:
             content = json.dumps({"topics": result.topics, "missing": result.missing})
             db.save_artifact(state["analysis_id"], "explanation", content)
         paragraphs = sum(len(section["paragraphs"]) for topic in result.topics for section in topic["sections"])
-        detail = f"{count(paragraphs, 'paragraph')} about {count(len(result.topics), 'part')}"
+        detail = f"{count(paragraphs, 'paragraph')} in {count(len(result.topics), 'chapter')}"
         if result.dropped:
             detail += f". Dropped {result.dropped} that did not match the code"
         if result.missing:
-            detail += f". {result.problem or 'Some parts have no text that matches the code.'}"
-            return Outcome(detail, status="partial" if result.topics else "failed")
-        return Outcome(detail)
+            detail += f". {result.problem or 'Some chapters have no text that matches the code.'}"
+            return Outcome(detail, {"chapters": result.topics}, "partial" if result.topics else "failed")
+        return Outcome(detail, {"chapters": result.topics})
 
     def save_review(state: State, findings: list[Finding], scanners: list[ScannerReport], review: Review) -> None:
         db.save_artifact(state["analysis_id"], "review", json.dumps(describe_review(findings, scanners, review)))
@@ -276,19 +290,19 @@ def build_pipeline(
     # The part that needs the language models.
     writing = StateGraph(State)
     writing.add_node("notes", stage("notes", run_notes))
-    writing.add_node("summary", stage("summary", run_summary))
+    writing.add_node("explanation", stage("explanation", run_explanation))
     writing.add_edge(START, "notes")
-    writing.add_edge("notes", "summary")
+    writing.add_edge("notes", "explanation")
     writing.add_node("architecture", stage("architecture", run_architecture))
     writing.add_edge("notes", "architecture")
     writing.add_node("scan", stage("scan", run_scan))
     writing.add_node("review", stage("review", run_review))
-    writing.add_edge("notes", "scan")  # not beside the notes: the summary would then wait for a slow scan
-    writing.add_edge(["summary", "architecture", "scan"], "review")
+    writing.add_edge("notes", "scan")  # not beside the notes: the explanation would then wait for a slow scan
+    writing.add_edge(["explanation", "architecture", "scan"], "review")
     writing.add_node("verify", stage("verify", run_verify))
-    writing.add_node("explanation", stage("explanation", run_explanation))
-    writing.add_edge(["summary", "architecture", "scan"], "explanation")
-    writing.add_edge(["review", "explanation"], "verify")
+    writing.add_node("summary", stage("summary", run_summary))
+    writing.add_edge(["explanation", "architecture", "scan"], "summary")
+    writing.add_edge(["review", "summary"], "verify")
     writing.add_edge("verify", END)
 
     graph = StateGraph(State)

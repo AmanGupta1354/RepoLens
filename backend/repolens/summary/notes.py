@@ -10,8 +10,8 @@ from repolens.llm.router import AllModelsFailed, LlmRequest, LlmRouter
 from repolens.summary.sources import find_path
 from repolens.tokens import estimate_tokens
 
-MAX_CALLS = 6
-TOKENS_PER_CALL = 10_000
+MAX_CALLS = 4
+TOKENS_PER_CALL = 15_000
 TOKENS_PER_FILE = 1500
 
 

@@ -24,6 +24,7 @@ GRAPH_LINKS = 78
 PICTURE_NODES = 7
 PICTURE_FILES = 9
 PRIVATE = "eval/expected/"  # answer keys of the evaluation: they must not be copied to another place
+OLD_SAMPLE = "frontend/public/sample/"  # with the earlier sample inside, each new one would be bigger than the last
 
 
 def neighbours(links: set[tuple[str, str]]) -> Counter[str]:
@@ -111,7 +112,7 @@ def main(analysis_id: str) -> int:
         print("This analysis cites an answer key of the evaluation. Choose another one.")
         return 1
 
-    analysis["files"] = [file for file in analysis["files"] if not file["path"].startswith(PRIVATE)]
+    analysis["files"] = [file for file in analysis["files"] if not file["path"].startswith((PRIVATE, OLD_SAMPLE))]
     ranked = [file["path"] for file in analysis["files"] if file["file_id"] and not is_test(file["path"])]
     with db.connect() as connection:
         rows = connection.execute("SELECT DISTINCT src, dst FROM edges WHERE analysis_id = ?", (analysis_id,)).fetchall()

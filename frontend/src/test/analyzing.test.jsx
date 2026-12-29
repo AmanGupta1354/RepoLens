@@ -59,12 +59,22 @@ test('without motion there is no moving line, and the facts are shown at once', 
   expect(frontCard().querySelector('.card-facts-shown')).toBeTruthy()
 })
 
+test('the explanation is ready first and can be read at once', async () => {
+  const server = await watch(ranked)
+  expect(button('Read the explanation').disabled).toBe(true)
+  const section = { heading: 'The sum', paragraphs: [{ text: 'It adds one by one.', sources: [] }] }
+  const explanation = { topics: [{ name: 'Adding', question: 'How?', in_short: null, files: [], sections: [section] }], missing: [] }
+  send(server, { ...withStages(ranked, { notes: 'done', explanation: 'done', summary: 'running' }), explanation })
+  await vi.waitFor(() => expect(button('Read the explanation').disabled).toBe(false))
+  click('Read the explanation')
+  expect(await screen.findByText('It adds one by one.')).toBeTruthy()
+})
+
 test('the summary can be read as soon as it is ready, and then the report does not jump', async () => {
   const server = await watch(ranked)
-  expect(button('Read the summary').disabled).toBe(true)
-  const withSummary = { ...withStages(ranked, { notes: 'done', summary: 'done', review: 'running' }), summary }
+  const withSummary = { ...withStages(ranked, { notes: 'done', explanation: 'done', summary: 'done', review: 'running' }), summary }
   send(server, withSummary)
-  await vi.waitFor(() => expect(button('Read the summary').disabled).toBe(false))
+  await vi.waitFor(() => expect(button('Read the summary')).toBeTruthy())
   click('Read the summary')
   expect(await screen.findByText('It adds numbers.')).toBeTruthy()
   await vi.waitFor(() => expect(server.stream.send).toBeTruthy())

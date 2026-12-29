@@ -1,29 +1,38 @@
-// A long page with an index of its sections. The index stands beside the text, or folds into a menu when there is no room.
-import { ChevronDown, List } from 'lucide-react'
-import { useRef, useState } from 'react'
+// A long page. The index of its sections stands in the left column of the report, or in a drawer on a small screen.
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 // Below this distance from the top, a section counts as the one being read.
 const READING_LINE = 90
 
 const isAt = (section, id) => section.id === id || section.parts?.some((part) => part.id === id)
 
+// `box` is the element for the index, or null while this page is hidden. `onJump` uncovers the page before a jump.
+export const IndexContext = createContext({ box: null, onJump: () => {} })
+
 // `sections` are {id, title, parts}. Each id belongs to an element among the children.
 export default function Page({ sections, children }) {
-  const box = useRef(null)
+  const { box, onJump } = useContext(IndexContext)
+  const page = useRef(null)
+  const index = useRef(null)
   const jumped = useRef(false)
   const [reading, setReading] = useState(null)
-  const [open, setOpen] = useState(false)
   const active = sections.find((section) => isAt(section, reading)) ?? sections[0]
 
+  // The index can be longer than its column, so it moves along with the text.
+  useEffect(() => {
+    if (reading) index.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [reading])
+
   function onScroll() {
-    const page = box.current
     if (jumped.current) {
       jumped.current = false // this scroll came from a click, and the click has already marked its section
       return
     }
-    const { top, bottom } = page.getBoundingClientRect()
+    const { scrollTop, scrollHeight } = page.current
+    const { top, bottom } = page.current.getBoundingClientRect()
     const ids = sections.flatMap((section) => [section.id, ...(section.parts ?? []).map((part) => part.id)])
-    const atEnd = page.scrollTop > 0 && page.scrollTop + bottom - top >= page.scrollHeight - 2
+    const atEnd = scrollTop > 0 && scrollTop + bottom - top >= scrollHeight - 2
     const passed = ids.filter(
       (id) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= top + READING_LINE,
     )
@@ -31,13 +40,13 @@ export default function Page({ sections, children }) {
   }
 
   function jump(id) {
-    const before = box.current.scrollTop
+    onJump()
+    const before = page.current.scrollTop
     const target = document.getElementById(id)
     setReading(id)
-    setOpen(false)
     target?.scrollIntoView?.({ block: 'start' })
     target?.focus({ preventScroll: true }) // so the keyboard and screen readers continue from there
-    jumped.current = box.current.scrollTop !== before
+    jumped.current = page.current.scrollTop !== before
   }
 
   const entry = ({ id, title }, isActive) => (
@@ -47,32 +56,28 @@ export default function Page({ sections, children }) {
   )
 
   return (
-    <div ref={box} onScroll={onScroll} className="page">
-      <div className="page-columns">
-        <nav aria-label="On this page" className="page-index">
-          <button type="button" className="page-menu" onClick={() => setOpen(!open)} aria-expanded={open}>
-            <List aria-hidden="true" size={16} />
-            Contents
-            <span>{active?.title}</span>
-            <ChevronDown aria-hidden="true" size={16} className={open ? 'upside-down' : ''} />
-          </button>
-          <ol className={open ? 'page-entries page-entries-open' : 'page-entries'}>
-            {sections.map((section) => (
-              <li key={section.id}>
-                {entry(section, section.id === (reading ?? active?.id))}
-                {section === active && section.parts && section.parts.length > 0 && (
-                  <ol>
-                    {section.parts.map((part) => (
-                      <li key={part.id}>{entry(part, part.id === reading)}</li>
-                    ))}
-                  </ol>
-                )}
-              </li>
-            ))}
-          </ol>
-        </nav>
-        <div className="page-text">{children}</div>
-      </div>
+    <div ref={page} onScroll={onScroll} className="page">
+      {box &&
+        createPortal(
+          <nav ref={index} aria-label="On this page" className="page-index">
+            <ol>
+              {sections.map((section) => (
+                <li key={section.id}>
+                  {entry(section, section.id === (reading ?? active?.id))}
+                  {section === active && section.parts?.length > 0 && (
+                    <ol>
+                      {section.parts.map((part) => (
+                        <li key={part.id}>{entry(part, part.id === reading)}</li>
+                      ))}
+                    </ol>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </nav>,
+          box,
+        )}
+      <div className="page-text">{children}</div>
     </div>
   )
 }
@@ -88,8 +93,10 @@ export function Section({ id, title, children }) {
 
 // Shown instead of a page while its part of the analysis is missing.
 export function Missing({ waiting, title, detail }) {
+  const { box } = useContext(IndexContext)
   return (
     <div className="missing">
+      {box && createPortal(<p className="page-index-empty muted small">The contents of this tab appear here.</p>, box)}
       {waiting ? (
         <p role="status">{waiting}</p>
       ) : (

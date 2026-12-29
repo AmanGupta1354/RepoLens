@@ -1,7 +1,8 @@
-// The report: file tree on the left, the chosen tab in the middle, the chat on the right. It does not know where its data
-// comes from, so a live analysis and the saved sample use the same page.
-import { FolderTree, MessageSquareText } from 'lucide-react'
+// The report: the contents of the chosen tab on the left, the tab in the middle, the chat on the right. It does not know where
+// its data comes from, so a live analysis and the saved sample use the same page.
+import { List, MessageSquareText } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useSearchParams } from 'react-router'
 import { isFinished } from '../api.js'
 import Logo from '../components/Logo.jsx'
@@ -13,13 +14,14 @@ import ArchitectureTab from './ArchitectureTab.jsx'
 import ChatPanel from './ChatPanel.jsx'
 import CodeView from './CodeView.jsx'
 import ExplanationTab from './ExplanationTab.jsx'
-import FileTree from './FileTree.jsx'
+import FilesTab from './FilesTab.jsx'
+import { IndexContext } from './Page.jsx'
 import ReviewTab from './ReviewTab.jsx'
 import SidePanel from './SidePanel.jsx'
 import SummaryTab from './SummaryTab.jsx'
 import Tabs from './Tabs.jsx'
 
-const TABS = ['summary', 'architecture', 'explanation', 'review']
+const TABS = ['summary', 'architecture', 'explanation', 'review', 'files']
 
 export default function ReportView({ analysis, loadFile, chat, actions, notices }) {
   const [params, setParams] = useSearchParams()
@@ -28,7 +30,8 @@ export default function ReportView({ analysis, loadFile, chat, actions, notices 
   const [drawer, setDrawer] = useState(null)
   const opener = useRef(null) // what was selected to open the code
   const middle = useRef(null)
-  const treeDocked = useMedia('(min-width: 900px)')
+  const [indexBox, setIndexBox] = useState(null) // the open tab puts its contents into this element
+  const indexDocked = useMedia('(min-width: 900px)')
   const chatDocked = useMedia('(min-width: 1200px)')
 
   const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab') : TABS[0]
@@ -52,6 +55,17 @@ export default function ReportView({ analysis, loadFile, chat, actions, notices 
     if (document.activeElement === document.body) middle.current.focus()
     opener.current = null
   }, [open])
+
+  // A jump from the contents uncovers the page first, and at once: nobody can move the keyboard into a covered page.
+  const onJump = useCallback(() => {
+    opener.current = null
+    flushSync(() => {
+      setOpen(null)
+      setDrawer(null)
+    })
+  }, [])
+  const hiddenIndex = useMemo(() => ({ box: null, onJump }), [onJump])
+  const shownIndex = useMemo(() => ({ box: indexBox, onJump }), [indexBox, onJump])
 
   function choose(next) {
     opener.current = null
@@ -93,6 +107,14 @@ export default function ReportView({ analysis, loadFile, chat, actions, notices 
         {...shared}
       />
     ),
+    files: (
+      <FilesTab
+        files={analysis.files}
+        counts={counts}
+        onSelect={(path) => openCode(wholeFile(path))}
+        onShowFindings={showFindings}
+      />
+    ),
   }
 
   return (
@@ -116,14 +138,15 @@ export default function ReportView({ analysis, loadFile, chat, actions, notices 
       </section>
 
       <div className="report-columns">
-        <SidePanel label="Files" side="left" docked={treeDocked} open={drawer === 'files'} onClose={() => setDrawer(null)}>
-          <FileTree
-            files={analysis.files}
-            counts={counts}
-            selected={open?.path ?? null}
-            onSelect={(path) => openCode(wholeFile(path))}
-            onShowFindings={showFindings}
-          />
+        <SidePanel
+          label="Contents"
+          side="left"
+          docked={indexDocked}
+          open={drawer === 'contents'}
+          onClose={() => setDrawer(null)}
+        >
+          <h2>Contents</h2>
+          <div ref={setIndexBox} className="index-box" />
         </SidePanel>
 
         <main id="main" ref={middle} tabIndex={-1} className="middle">
@@ -133,6 +156,7 @@ export default function ReportView({ analysis, loadFile, chat, actions, notices 
               { key: 'architecture', label: 'Architecture' },
               { key: 'explanation', label: 'Explanation' },
               { key: 'review', label: 'Review', number: analysis.review ? findings.length : undefined },
+              { key: 'files', label: 'Files' },
             ]}
             selected={tab}
             onSelect={choose}
@@ -148,7 +172,9 @@ export default function ReportView({ analysis, loadFile, chat, actions, notices 
                 inert={open !== null}
                 className="panel"
               >
-                {(tab === key || visited.includes(key)) && content[key]}
+                {(tab === key || visited.includes(key)) && (
+                  <IndexContext value={tab === key ? shownIndex : hiddenIndex}>{content[key]}</IndexContext>
+                )}
               </div>
             ))}
             {open && (
@@ -173,11 +199,11 @@ export default function ReportView({ analysis, loadFile, chat, actions, notices 
         </SidePanel>
       </div>
 
-      {(!treeDocked || !chatDocked) && (
+      {(!indexDocked || !chatDocked) && (
         <div className="report-bar">
-          {!treeDocked && (
-            <button type="button" className="button" onClick={() => setDrawer('files')}>
-              <FolderTree aria-hidden="true" size={18} /> Files
+          {!indexDocked && (
+            <button type="button" className="button" onClick={() => setDrawer('contents')}>
+              <List aria-hidden="true" size={18} /> Contents
             </button>
           )}
           <button type="button" className="button" onClick={() => setDrawer('chat')}>

@@ -12,7 +12,7 @@ function describe({ providers }) {
   return missing.length === wanted.length
     ? {
         title: 'No AI model can be used yet.',
-        text: `${reasons} Without a key you still get the file tree, the ranking and the reports of the scanners.`,
+        text: `${reasons} Without a key you still get the list of files, the ranking and the reports of the scanners.`,
       }
     : {
         title: 'Some AI models cannot be used.',

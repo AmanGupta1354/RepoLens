@@ -5,29 +5,31 @@ import { button, click, complete, finding, markedLines, open, openReport, place,
 
 const QUESTION = 'Question about this repository'
 const selected = () => screen.getByRole('tab', { selected: true }).textContent
-const tree = () => within(screen.getByRole('navigation', { name: 'Files' }))
+const tree = () => within(screen.getByRole('heading', { name: 'All files' }).closest('section'))
+const contents = () => within(screen.getByRole('navigation', { name: 'On this page' }))
+const entries = () => contents().getAllByRole('button').map((entry) => entry.textContent)
 const shownFindings = () => within(screen.getByRole('tabpanel')).queryAllByRole('heading', { level: 3 }).map((title) => title.textContent)
 
 // --- tabs, files and code ---
 
 test('the tabs work with the arrow keys, and the address keeps the tab', async () => {
   await openReport()
-  fireEvent.keyDown(screen.getByRole('tab', { name: 'Summary' }), { key: 'ArrowLeft' })
-  expect(selected()).toMatch(/^Review/)
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Summary' }), { key: 'ArrowRight' })
+  expect(selected()).toBe('Architecture')
   expect(document.activeElement).toBe(screen.getByRole('tab', { selected: true }))
-  expect(window.location.search).toBe('?tab=review')
+  expect(window.location.search).toBe('?tab=architecture')
 })
 
 test('the review tab, the tree and the map count the same findings', async () => {
-  await openReport()
+  await openReport('Files')
   expect(screen.getByRole('tab', { name: /^Review/ }).textContent).toBe('Review3 findings') // not the rejected one
-  expect(button('Show 2 findings in src/main.py')).toBeTruthy()
-  expect(button('Show 1 finding in src/core/tools.py')).toBeTruthy()
+  expect(tree().getByRole('button', { name: 'Show 2 findings in src/main.py' })).toBeTruthy()
+  expect(tree().getByRole('button', { name: 'Show 1 finding in src/core/tools.py' })).toBeTruthy()
 })
 
 test('the number beside a file shows only its findings, until all are wanted again', async () => {
-  await openReport()
-  click('Show 2 findings in src/main.py')
+  await openReport('Files')
+  fireEvent.click(tree().getByRole('button', { name: 'Show 2 findings in src/main.py' }))
   expect(selected()).toMatch(/^Review/)
   expect(shownFindings()).toEqual(['Problem R1', 'Problem R3', 'Problem R4'])
   click('Show all findings')
@@ -35,8 +37,9 @@ test('the number beside a file shows only its findings, until all are wanted aga
 })
 
 test('a file opens over the report, and names its findings', async () => {
-  await openReport()
-  fireEvent.click(tree().getByRole('button', { name: 'main.py' }))
+  await openReport('Files')
+  tree().getByRole('button', { name: 'main.py' }).focus()
+  fireEvent.click(document.activeElement)
   const go = await screen.findByLabelText('Go to a function or class')
   expect(markedLines()).toEqual([false, false, false, false])
   fireEvent.change(go, { target: { value: '0' } })
@@ -47,7 +50,8 @@ test('a file opens over the report, and names its findings', async () => {
   expect(findings.map((one) => one.textContent)).toEqual(['Medium Problem R3:1', 'Low Problem R1:3-4'])
   fireEvent.click(findings[0])
   expect(markedLines()).toEqual([true, false, false, false])
-  expect(tree().getByRole('button', { name: 'main.py' }).getAttribute('aria-current')).toBe('true')
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(document.activeElement).toBe(tree().getByRole('button', { name: 'main.py' })) // the reader goes on where they were
 })
 
 test('a source opens its lines, and closing gives the keyboard back', async () => {
@@ -66,7 +70,7 @@ test('a source opens its lines, and closing gives the keyboard back', async () =
 
 test('skipped files say why, and folders can be closed', async () => {
   const skipped = { path: 'logo.png', text: null, skip_reason: 'binary or image', reasons: [], symbols: [] }
-  await openReport('Summary', complete, { '/files/logo.png': [200, skipped] })
+  await openReport('Files', complete, { '/files/logo.png': [200, skipped] })
   click('logo.png')
   expect(await screen.findByText(/Skipped: binary or image/)).toBeTruthy()
   fireEvent.click(tree().getByRole('button', { name: /^src/ }))
@@ -74,9 +78,8 @@ test('skipped files say why, and folders can be closed', async () => {
   expect(tree().getByRole('button', { name: /^src/ }).textContent).toBe('src3 findings inside') // still visible from outside
 })
 
-test('files can be listed by importance, in the order of the server', async () => {
-  await openReport()
-  click('By importance')
+test('the main files are listed by importance, in the order of the server', async () => {
+  await openReport('Files')
   const names = within(screen.getByRole('list', { name: 'Files by importance' })).getAllByRole('listitem').map((item) => item.textContent)
   expect(names).toEqual(['1. src/core/tools.pyAdds things.1', '2. src/main.py2'])
 })
@@ -87,15 +90,39 @@ test('a file that cannot be loaded says so', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('There is no such file.')
 })
 
+// --- the contents on the left ---
+
+test('the left column lists the contents of the open tab, and only of that one', async () => {
+  await openReport()
+  expect(entries()).toEqual(['What it does', 'Main parts', 'Built with', 'Set it up', 'Where to start reading'])
+  fireEvent.click(contents().getByRole('button', { name: 'Main parts' }))
+  expect(entries()).toContain('Tools') // the parts of the section being read
+  fireEvent.click(screen.getByRole('tab', { name: 'Files' }))
+  expect(entries()).toEqual(['Main files', 'All files'])
+  fireEvent.click(screen.getByRole('tab', { name: 'Summary' }))
+  expect(contents().getByRole('button', { name: 'Main parts' }).getAttribute('aria-current')).toBe('location') // as it was left
+})
+
+test('an entry leads to its section even while code covers the page', async () => {
+  await openReport()
+  click('Open src/main.py:3-4')
+  await screen.findByRole('table')
+  fireEvent.click(contents().getByRole('button', { name: 'Built with' }))
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Built with' }).closest('section'))
+})
+
 // --- the state of the analysis ---
 
 test('the finished parts can be read while the others are still being made', async () => {
   const analysis = withStages({ ...complete, status: 'running', summary: null, architecture: null }, { summary: 'running', architecture: 'running', review: 'waiting' })
   await openReport('Summary', analysis)
-  expect(screen.getByText(/The summary is being written/)).toBeTruthy()
-  expect(screen.getByText(/Still working/).textContent).toContain('write the summary')
+  expect(screen.getByText(/The summary is written last/)).toBeTruthy()
+  expect(screen.getByText(/Still working/).textContent).toContain('map the architecture')
   expect(screen.getByRole('link', { name: 'See the progress' }).getAttribute('href')).toBe('/analyzing/abc')
   expect(screen.queryByRole('link', { name: 'Download report' })).toBeNull()
+  expect(screen.getByRole('complementary', { name: 'Contents' }).textContent).toContain('The contents of this tab appear here.')
+  fireEvent.click(screen.getByRole('tab', { name: 'Files' }))
   expect(tree().getByRole('button', { name: 'main.py' })).toBeTruthy()
   fireEvent.click(screen.getByRole('tab', { name: 'Architecture' }))
   expect(screen.getByRole('tabpanel', { name: 'Architecture' }).textContent).toContain('Choosing the main parts')
@@ -136,7 +163,7 @@ test('says when the connection is lost, until it is back', async () => {
 
 test('an analysis from an older version, without the newer parts, still opens', async () => {
   const { architecture, explanation, review, ...old } = complete
-  await openReport('Review', { ...old, stages: old.stages.slice(0, 8), architecture: null, explanation: null, review: null })
+  await openReport('Review', { ...old, stages: old.stages.filter(({ name }) => !['architecture', 'explanation', 'scan', 'review', 'verify'].includes(name)), architecture: null, explanation: null, review: null })
   expect(screen.getByRole('tab', { name: 'Review' })).toBeTruthy() // no number
   for (const name of ['Architecture', 'Explanation']) fireEvent.click(screen.getByRole('tab', { name }))
   expect(screen.getByText('The detailed explanation could not be written.')).toBeTruthy()
@@ -214,15 +241,15 @@ test('an unanswered question has no sources', async () => {
 
 // --- small screens ---
 
-test('on a phone the tree and the chat are drawers, and the chat keeps its text', async () => {
+test('on a phone the contents and the chat are drawers, and the chat keeps its text', async () => {
   useScreen(375)
   await openReport('Summary', complete, { '/chat': [200, [answered('It adds ⟦1⟧.')]] })
-  expect(screen.queryByRole('navigation', { name: 'Files' })).toBeNull()
-  click('Files')
-  expect(within(screen.getByRole('dialog', { name: 'Files' })).getByRole('button', { name: 'main.py' })).toBeTruthy()
-  click('Show 2 findings in src/main.py')
+  expect(screen.queryByRole('navigation', { name: 'On this page' })).toBeNull()
+  click('Contents')
+  const drawer = within(screen.getByRole('dialog', { name: 'Contents' }))
+  fireEvent.click(drawer.getByRole('button', { name: 'Main parts' }))
   expect(screen.queryByRole('dialog')).toBeNull() // it closes, because it covers what was asked for
-  expect(shownFindings()).toContain('Problem R1')
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Main parts' }).closest('section'))
 
   click('Ask this repo')
   fireEvent.change(screen.getByLabelText(QUESTION), { target: { value: 'half a question' } })
@@ -238,8 +265,8 @@ test('on a phone the tree and the chat are drawers, and the chat keeps its text'
 test('on a tablet only the chat is a drawer', async () => {
   useScreen(1000)
   await openReport()
-  expect(screen.getByRole('navigation', { name: 'Files' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Files' })).toBeNull()
+  expect(contents()).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Contents' })).toBeNull()
   click('Ask this repo')
   expect(screen.getByRole('dialog', { name: 'Ask this repo' })).toBeTruthy()
 })
@@ -276,9 +303,12 @@ test('no part of the report has accessibility problems', async () => {
   await screen.findByRole('table')
   expect(await problems()).toEqual([])
   cleanup()
+  await openReport('Files')
+  expect(await problems()).toEqual([])
+  cleanup()
   useScreen(375)
   await openReport()
-  click('Files')
+  click('Contents')
   expect(await problems()).toEqual([])
 })
 

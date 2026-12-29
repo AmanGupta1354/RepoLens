@@ -1,17 +1,18 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import ExplanationTab from '../report/ExplanationTab.jsx'
+import FilesTab from '../report/FilesTab.jsx'
 import ReviewTab from '../report/ReviewTab.jsx'
 import SummaryTab from '../report/SummaryTab.jsx'
 import { problems } from './accessibility.js'
-import { finding, place } from './fakes.jsx'
+import { finding, place, WithIndex } from './fakes.jsx'
 
 const paragraph = (text, ...sources) => ({ text, sources: sources.length ? sources : [place('app/shop.py', 4, 9)] })
 const explanation = {
   missing: [],
   topics: [
     {
-      name: 'Orders', files: ['app/shop.py', 'app/store.py'],
+      name: 'Orders', question: 'What happens to an order?', in_short: paragraph('It is priced and saved.'), files: ['app/shop.py', 'app/store.py'],
       sections: [
         { heading: 'What it is for', paragraphs: [paragraph('It sells things.')] },
         { heading: 'How a price is made', paragraphs: [paragraph('`price_order` adds up, then save_order() runs with 2 * 3 * 4.')] },
@@ -23,7 +24,11 @@ const explanation = {
 const files = [{ path: 'app/shop.py', note: 'Prices orders.' }, { path: 'web/page.js', note: null }]
 const stage = (status, detail = '') => ({ name: 'explanation', status, detail })
 const show = (props) =>
-  render(<ExplanationTab explanation={explanation} files={files} stage={stage('done')} running={false} open={null} onOpen={() => {}} {...props} />)
+  render(
+    <WithIndex>
+      <ExplanationTab explanation={explanation} files={files} stage={stage('done')} running={false} open={null} onOpen={() => {}} {...props} />
+    </WithIndex>,
+  )
 const index = () => within(screen.getByRole('navigation', { name: 'On this page' }))
 const current = () => index().getAllByRole('button').filter((button) => button.getAttribute('aria-current')).map((button) => button.textContent)
 
@@ -36,6 +41,13 @@ test('every paragraph opens the lines it describes', () => {
   fireEvent.click(part.getByRole('button', { name: 'Open app/shop.py:4-9' }))
   expect(onOpen).toHaveBeenCalledWith(place('app/shop.py', 4, 9))
   expect(screen.getByText(/it can still be wrong/)).toBeTruthy()
+})
+
+test('a chapter begins with its question and the short answer, if it has them', () => {
+  const { container } = show()
+  expect(screen.getByText('What happens to an order?')).toBeTruthy()
+  expect(container.querySelector('.lead').textContent).toContain('It is priced and saved.')
+  expect(container.querySelectorAll('.lead')).toHaveLength(1) // chapters of older analyses have none
 })
 
 test('code names look like code, and the rest of the text is not changed', () => {
@@ -67,7 +79,7 @@ test('it says what is missing, what it waits for, and why it failed', () => {
   expect(screen.getByRole('status').textContent).toBe('Not explained: Search. No model could answer.')
   cleanup()
   show({ explanation: null, stage: stage('waiting'), running: true })
-  expect(screen.getByRole('status').textContent).toContain('written after the summary and the map')
+  expect(screen.getByRole('status').textContent).toContain('one chapter after another')
   cleanup()
   show({ explanation: null, stage: stage('failed', 'No model could answer.'), running: true })
   expect(screen.getByText('The detailed explanation could not be written.')).toBeTruthy()
@@ -81,7 +93,7 @@ test('it says what is missing, what it waits for, and why it failed', () => {
 
 test('a click in the index goes to the section and marks it', () => {
   const scrolled = []
-  Element.prototype.scrollIntoView = function () { scrolled.push(this.id) }
+  Element.prototype.scrollIntoView = function () { if (this.id) scrolled.push(this.id) } // the contents move along as well
   show()
   expect(current()).toEqual(['Orders'])
   fireEvent.click(index().getByRole('button', { name: 'How a price is made' }))
@@ -102,7 +114,7 @@ test('only the parts of the section being read are listed', () => {
 
 test('scrolling marks the section being read', () => {
   const { container } = show()
-  const page = container.firstChild
+  const page = container.querySelector('.page')
   const tops = { 'explain-1': -500, 'explain-1-1': -450, 'explain-1-2': 60, 'explain-2': 700, 'explain-2-1': 760 }
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function () {
     return { top: tops[this.id] ?? 0, bottom: 600 }
@@ -118,7 +130,7 @@ test('scrolling marks the section being read', () => {
 
 test('the scroll that a click causes does not mark another section', () => {
   const { container } = show()
-  const page = container.firstChild
+  const page = container.querySelector('.page')
   Element.prototype.scrollIntoView = () => { page.scrollTop = 900 }
   Object.defineProperty(page, 'scrollHeight', { value: 900 })
   fireEvent.click(index().getByRole('button', { name: 'Page' }))
@@ -127,20 +139,14 @@ test('the scroll that a click causes does not mark another section', () => {
   delete Element.prototype.scrollIntoView
 })
 
-test('on a small screen the index is a menu that closes after a choice', () => {
-  show()
-  const menu = index().getByRole('button', { name: /^Contents/ })
-  expect(menu.getAttribute('aria-expanded')).toBe('false')
-  fireEvent.click(menu)
-  expect(menu.getAttribute('aria-expanded')).toBe('true')
-  fireEvent.click(index().getByRole('button', { name: 'Page' }))
-  expect(menu.getAttribute('aria-expanded')).toBe('false')
-  expect(menu.textContent).toContain('Page')
-})
-
-const summary = {
+const older = {
   overview: [paragraph('It sells.')], stack: [paragraph('Python')], setup: [],
   modules: [{ name: 'Tools', ...paragraph('The sums.') }], reading_order: [{ path: 'app/shop.py', reason: 'Start.' }],
+}
+const summary = {
+  ...older, problem: [paragraph('Prices were wrong.')], problem_is_stated: false, limits: [paragraph('It works offline only.')],
+  features: [{ name: 'Order a meal', ...paragraph('Choose and pay.') }], flow: [{ name: 'Open the list', ...paragraph('It shows meals.') }],
+  ideas: [{ name: 'Fair prices', ...paragraph('One rule for all.') }],
 }
 const review = {
   findings: [finding('R1', { verified: true }), finding('R2'), finding('R3', { label: 'DESIGN NOTE' }), finding('R4', { label: 'REJECTED' })],
@@ -149,13 +155,15 @@ const review = {
 
 test.each([
   ['Explanation', <ExplanationTab explanation={explanation} files={files} onOpen={() => {}} />, 2],
-  ['Summary', <SummaryTab summary={summary} onOpen={() => {}} />, 5],
+  ['Summary', <SummaryTab summary={summary} onOpen={() => {}} />, 10],
+  ['older Summary', <SummaryTab summary={older} onOpen={() => {}} />, 5],
+  ['Files', <FilesTab files={[{ path: 'app/shop.py', file_id: 'F1' }]} counts={new Map()} />, 2],
   ['Review', <ReviewTab review={review} onOpen={() => {}} />, 5],
 ])('every entry of the %s index leads to its section', (_, page, sections) => {
   const reached = []
-  Element.prototype.scrollIntoView = function () { reached.push(this.textContent) }
-  render(page)
-  const entries = () => index().getAllByRole('button').slice(1).map((button) => button.textContent)
+  Element.prototype.scrollIntoView = function () { if (this.id) reached.push(this.textContent) }
+  render(<WithIndex>{page}</WithIndex>)
+  const entries = () => index().getAllByRole('button').map((button) => button.textContent)
   const seen = new Set()
   for (let left = entries(); left.length; left = entries().filter((title) => !seen.has(title))) {
     seen.add(left[0])
@@ -167,7 +175,25 @@ test.each([
   delete Element.prototype.scrollIntoView
 })
 
-test('the explanation has no accessibility problems', async () => {
-  show()
+test('the summary says whether the repository names the problem itself', () => {
+  const { rerender } = render(<SummaryTab summary={summary} onOpen={() => {}} />)
+  expect(screen.getByText(/does not name this problem itself/)).toBeTruthy()
+  rerender(<SummaryTab summary={{ ...summary, problem_is_stated: true }} onOpen={() => {}} />)
+  expect(screen.queryByText(/does not name this problem itself/)).toBeNull()
+})
+
+test('the summary tells what and why before it tells how it is built', () => {
+  render(<SummaryTab summary={summary} onOpen={() => {}} />)
+  expect(screen.getAllByRole('heading', { level: 2 }).map((title) => title.textContent)).toEqual([
+    'What it does', 'The problem it solves', 'What you can do with it', 'How it works', 'The ideas behind it', 'Good to know',
+    'Main parts', 'Built with', 'Set it up', 'Where to start reading',
+  ])
+})
+
+test.each([
+  ['explanation', <ExplanationTab explanation={explanation} files={files} onOpen={() => {}} />],
+  ['summary', <SummaryTab summary={summary} onOpen={() => {}} />],
+])('the %s has no accessibility problems', async (_, page) => {
+  render(<WithIndex>{page}</WithIndex>)
   expect(await problems({ wholePage: false })).toEqual([])
 })

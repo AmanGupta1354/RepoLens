@@ -16,7 +16,7 @@ node_modules/
 frontend/dist/
 
 # Local data: clones, SQLite, ChromaDB
-data/
+/data/
 
 # Editors and OS
 .vscode/

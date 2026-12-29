@@ -1,4 +1,4 @@
-// The file tree and the chat. On a wide screen they stand beside the report, on a small one they slide in as drawers.
+// The contents and the chat. On a wide screen they stand beside the report, on a small one they slide in as drawers.
 import { X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 

@@ -1,8 +1,10 @@
 // A made-up server, screen and analysis for the tests. Nothing here touches the network.
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { BrowserRouter } from 'react-router'
 import { vi } from 'vitest'
 import App from '../App.jsx'
+import { IndexContext } from '../report/Page.jsx'
 
 // --- data ---
 
@@ -15,7 +17,7 @@ export const finding = (id, extra = {}) => ({
   sources: [{ by: 'Model review', title: `Problem ${id}` }], model: 'kimi', check: null, ...extra,
 })
 
-export const STAGES = ['download', 'secrets', 'parse', 'map', 'index', 'vectors', 'notes', 'summary', 'architecture', 'scan', 'explanation', 'review', 'verify']
+export const STAGES = ['download', 'secrets', 'parse', 'map', 'index', 'vectors', 'notes', 'explanation', 'architecture', 'scan', 'summary', 'review', 'verify']
 
 export const summary = {
   overview: [{ text: 'It adds numbers.', sources: [place('src/main.py', 3, 4)] }],
@@ -88,6 +90,17 @@ export function startServer(answers = {}) {
 export function useScreen(width, { still = false } = {}) {
   const matches = (query) => (query.includes('reduced-motion') ? still : width >= Number(query.match(/min-width: (\d+)px/)[1]))
   vi.stubGlobal('matchMedia', (query) => ({ matches: matches(query), addEventListener() {}, removeEventListener() {} }))
+}
+
+// Shows one tab of the report together with its contents, which stand outside the tab.
+export function WithIndex({ children }) {
+  const [box, setBox] = useState(null)
+  return (
+    <>
+      <div ref={setBox} />
+      <IndexContext value={{ box, onJump: () => {} }}>{children}</IndexContext>
+    </>
+  )
 }
 
 export function open(address) {

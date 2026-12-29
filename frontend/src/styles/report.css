@@ -1,4 +1,4 @@
-/* The page is as high as the window. Its columns scroll on their own, so the tree and the chat always stay in reach. */
+/* The page is as high as the window. Its columns scroll on their own, so the contents and the chat always stay in reach. */
 .report {
   --gutter: 0.875rem;
   display: grid;
@@ -122,110 +122,71 @@
   font-weight: 600;
 }
 
-/* --- A long page with its index --- */
+/* --- A long page --- */
 .page {
   position: relative;
   height: 100%;
   overflow-y: auto;
-  container: page / size;
-}
-.page-index {
-  position: sticky;
-  z-index: 2;
-  top: 0;
-  align-self: start;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
-  font-size: var(--small);
-}
-.page-menu {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0 1.5rem;
-  color: var(--accent);
-  font-weight: 600;
-  text-align: left;
-}
-.page-menu span {
-  flex: 1;
-  overflow: hidden;
-  color: var(--muted);
-  font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.page-menu:focus-visible {
-  outline-offset: -3px;
-}
-.upside-down {
-  transform: rotate(180deg);
-}
-.page-entries {
-  display: none;
-  max-height: 60cqh;
-  overflow-y: auto;
-  padding: 0 1rem 0.8rem;
-}
-.page-entries-open {
-  display: block;
-}
-.page-entries button {
-  display: -webkit-box;
-  overflow: hidden;
-  width: 100%;
-  min-height: 2rem;
-  padding: 0.35rem 0.6rem;
-  border-left: 2px solid transparent;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  color: var(--muted);
-  text-align: left;
-}
-.page-entries ol button {
-  padding-left: 1.6rem;
-}
-.page-entries button:hover {
-  color: var(--text);
-}
-.page-entries button[aria-current] {
-  border-color: var(--accent);
-  color: var(--text);
-  font-weight: 600;
-}
-.page-entries button:focus-visible {
-  outline-offset: -2px;
 }
 .page-text {
   min-width: 0;
-  padding: 1.2rem 1.5rem 4rem;
+  padding: 1.4rem 1.75rem 4rem;
   container: text / inline-size;
 }
-@container page (min-width: 58rem) {
-  .page-columns {
-    display: grid;
-    grid-template-columns: 15rem minmax(0, 1fr);
-  }
-  .page-index {
-    max-height: 100cqh;
-    overflow-y: auto;
-    padding: 1.2rem 0;
-    border-bottom: 0;
-  }
-  .page-menu {
-    display: none;
-  }
-  .page-entries {
-    display: block;
-    max-height: none;
-    padding: 0 0 0 1rem;
-  }
+
+/* --- The contents of the open tab --- */
+:is(.side-left, .drawer-left) > h2,
+.chat > h2 {
+  padding: 0.75rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.35rem;
+  line-height: 1.44rem;
+}
+.index-box {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.7rem 0.5rem 1.2rem;
+}
+.page-index button {
+  width: 100%;
+  min-height: 2.1rem;
+  padding: 0.35rem 0.6rem;
+  border-left: 2px solid transparent;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.page-index > ol > li > button {
+  color: var(--text);
+}
+.page-index ol ol {
+  padding-bottom: 0.4rem;
+}
+.page-index ol ol button {
+  min-height: 1.9rem;
+  padding: 0.25rem 0.6rem 0.25rem 1.5rem;
+  font-size: var(--small);
+}
+.page-index button:hover {
+  background: var(--panel);
+  color: var(--text);
+}
+.page-index button[aria-current] {
+  border-color: var(--accent);
+  background: var(--selected);
+  color: var(--text);
+  font-weight: 600;
+}
+.page-index button:focus-visible {
+  outline-offset: -2px;
+}
+.page-index-empty {
+  padding: 0.35rem 0.6rem;
 }
 
 .section {
-  scroll-margin-top: 3.5rem;
+  scroll-margin-top: 1rem;
 }
 .section + .section,
 .page-text > p + .section {
@@ -241,7 +202,7 @@
 }
 .subsection {
   margin-top: 1.4rem;
-  scroll-margin-top: 3.5rem;
+  scroll-margin-top: 1rem;
 }
 .subsection h3 {
   font-size: 1.0625rem;
@@ -257,7 +218,7 @@
   display: grid;
   gap: 0.2rem 2rem;
   padding: 0.5rem 0;
-  scroll-margin-top: 3.5rem;
+  scroll-margin-top: 1rem;
 }
 .statement-sources {
   display: flex;
@@ -354,13 +315,6 @@
 }
 
 /* --- Architecture --- */
-.architecture {
-  position: relative;
-  height: 100%;
-  overflow-y: auto;
-  padding: 1rem 1.5rem 4rem;
-  container: text / inline-size;
-}
 .diagram-top {
   display: flex;
   align-items: center;
@@ -643,36 +597,9 @@
   color: var(--coral);
 }
 
-/* --- File tree --- */
+/* --- Files --- */
 .tree {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-.tree-views {
-  display: flex;
-  gap: 1.2rem;
-  padding: 0 1rem;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--small);
-}
-.tree-views button {
-  min-height: 3rem;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-}
-.tree-views button[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--text);
-  font-weight: 600;
-}
-.tree-list {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0.5rem 0 1rem;
+  max-width: 60rem;
 }
 .tree-folder,
 .tree-file {
@@ -703,9 +630,6 @@
 .tree-row:hover,
 .tree-folder:hover {
   background: var(--panel);
-}
-.tree-row.tree-active {
-  background: var(--selected);
 }
 .tree-file {
   flex: 1;
@@ -848,12 +772,6 @@
   flex-direction: column;
   min-height: 0;
 }
-.chat > h2 {
-  padding: 0.75rem 1.1rem;
-  border-bottom: 1px solid var(--line);
-  font-size: 1.35rem;
-  line-height: 1.44rem;
-}
 .chat-list {
   position: relative;
   flex: 1;
@@ -968,7 +886,7 @@
   color: var(--muted);
 }
 
-/* --- Small screens: the tree and the chat become drawers --- */
+/* --- Small screens: the contents and the chat become drawers --- */
 .drawer {
   display: none;
   width: min(24rem, calc(100vw - 2.5rem));
@@ -1049,16 +967,12 @@
     padding: 0 1rem;
     font-size: var(--small);
   }
-  .page-text,
-  .architecture {
+  .page-text {
     padding-right: 1rem;
     padding-left: 1rem;
   }
   .code-findings {
     max-height: 5rem;
-  }
-  .page-menu {
-    padding: 0 1rem;
   }
 }
 @media (max-width: 420px) {
@@ -1066,7 +980,12 @@
     display: none;
   }
   .tabs {
-    gap: 0 0.85rem;
-    padding: 0 0.8rem;
+    justify-content: space-between;
+    gap: 0 0.5rem;
+    padding: 0 0.7rem;
+    font-size: 0.8125rem;
+  }
+  .tabs button {
+    gap: 0.3rem;
   }
 }

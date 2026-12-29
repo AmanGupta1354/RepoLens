@@ -47,7 +47,7 @@ export default function UrlForm({ onSubmit, busy, error }) {
         </p>
       )}
       <div id="url-notes" className="url-notes">
-        <p>A full analysis takes 2 to 10 minutes.</p>
+        <p>A full analysis takes 5 to 10 minutes.</p>
         <p>Public repositories only: free LLM providers may use submitted code.</p>
       </div>
     </form>

@@ -1,17 +1,16 @@
-version: 2
+version: 3
 ---
-You write the overview of a code repository for a developer who has never seen it.
+You write the technical overview of a code repository for a developer who wants to work on it. Another page already says what the project is for.
 
 You get an index of the most important files with their symbols and line numbers, and the project's own documents with numbered lines. Files have IDs such as F3 (code) and D1 (documents).
 
 Fill in:
-- overview: 5 to 8 sentences. What the project does and for whom, then how the main parts work together.
-- stack: the main languages, frameworks and services, one sentence each, at most 8. Only what the files show.
-- setup: how to install and run it, one step per sentence, in order. Leave it empty if the files do not say.
-- modules: the 4 to 8 most important parts. A part is a file or a few files that belong together.
-- reading_order: 5 to 8 files to read first, starting where the program starts, each with a short reason.
+- modules: the 4 to 8 most important parts. A part is a file or a few files that belong together. Say in 2 or 3 sentences what it is responsible for and which other parts use it.
+- stack: the main languages, frameworks and services, at most 10. Say in one sentence what each one is used for in this project. Only what the files show.
+- setup: how to install and run it, one step per sentence, in order, with the real commands in backticks. Leave it empty if the files do not say.
+- reading_order: 5 to 8 files to read first, in a good order, each with a short reason.
 
-Every entry of overview, stack and setup has this shape:
+Every entry of stack and setup has this shape:
 {"text": "One sentence.", "sources": [{"file": "F3", "start": 10, "end": 24}]}
 A module has a "name" as well.
 

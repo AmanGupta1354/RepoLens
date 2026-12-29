@@ -1,11 +1,9 @@
-"""Writes the detailed explanation, one model call for each topic.
+"""Writes the chapters of the detailed explanation, one model call for each.
 
 Every paragraph must cite lines that the model was shown, and may only use code names that it
 was shown. Other paragraphs are dropped, because the reader could not check them.
 """
 
-import posixpath
-import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 
@@ -18,18 +16,14 @@ from repolens.llm.prompting import load_prompt, wrap_untrusted
 from repolens.llm.router import AllModelsFailed, LlmRequest, LlmRouter
 from repolens.parsing.graph import Edge
 from repolens.review.groups import Excerpt
-from repolens.summary.sources import Source, SourceBook
+from repolens.summary.sources import ModelText, Source, SourceBook, has_only_real_names, name_files
 
 MAX_LINKS = 40
-CODE_NAME = re.compile(r"`([^`\n]+)`")
-WORD = re.compile(r"[^\W\d]\w{2,}")
-FILE_ID = re.compile(r"`?\b(F\d+)\b`?")
-SNAKE_CASE = re.compile(r"\w+_\w+")  # surely a code name, even without backticks
 
 
 class Paragraph(BaseModel):
-    text: str
-    sources: list[Source] = Field(description="The lines this paragraph describes")
+    text: ModelText
+    sources: list[Source] = Field(description="The lines this paragraph is based on")
 
 
 class Section(BaseModel):
@@ -38,7 +32,9 @@ class Section(BaseModel):
 
 
 class Sections(BaseModel):
-    title: str = Field(description="What these files do together, in 2 to 4 plain words")
+    # Not shown. A model that lists the facts first leaves out fewer of them.
+    facts: list[str] = Field(description="What the reader must learn from this chapter, with the real values")
+    in_short: Paragraph = Field(description="The answer in everyday words, without code names")
     sections: list[Section] = Field(min_length=1)
 
 
@@ -61,49 +57,52 @@ def describe_links(excerpts: list[Excerpt], edges: list[Edge]) -> str:
     return "\n".join(sorted(lines, key=lambda line: lines[line])[:MAX_LINKS]) or "(none)"
 
 
-def write_request(topic: Topic, excerpts: list[Excerpt], ids: dict[str, str], edges: list[Edge]) -> LlmRequest:
+def write_request(
+    topic: Topic, excerpts: list[Excerpt], ids: dict[str, str], edges: list[Edge], about: str, others: list[str]
+) -> LlmRequest:
     code = "\n\n".join(
         f"=== {ids[one.path]} {one.path}{' (main file)' if one.path in topic.paths else ''}"
         f"{'' if one.complete else ' (only the beginning)'} ===\n{one.text}"
         for one in excerpts
     )
-    links = f"{topic.name}\n{describe_links(excerpts, edges)}"
+    task = (
+        f"About the project: {about or '(unknown)'}\nTitle of your chapter: {topic.name}\n"
+        f"Question it must answer: {topic.question or 'What does this part do, and how?'}\n"
+        f"Other chapters, which explain their own subject: {'; '.join(others) or '(none)'}"
+    )
     # Without this list, the model describes the first files well and leaves out the rest.
     main = ", ".join(ids[one.path] for one in excerpts if one.path in topic.paths)
     prompt = load_prompt("explanation")
     user = (
-        f"Name of the part and its links to other files:\n{wrap_untrusted(links)}\n\n"
-        f"Its code:\n{wrap_untrusted(code)}\n\n"
-        f"Now explain this part in detail. Write at least one section about each of these files: {main}"
+        f"{wrap_untrusted(task)}\n\nLinks to other files:\n{wrap_untrusted(describe_links(excerpts, edges))}\n\n"
+        f"The code:\n{wrap_untrusted(code)}\n\n"
+        f"Now write the chapter. Use what matters from each of these files: {main}. Say what happens and what it is good "
+        "for before you name any code."
     )
-    return LlmRequest("explainer", prompt.version, prompt.text, user, schema=Sections, max_output_tokens=6000)
+    return LlmRequest("explainer", prompt.version, prompt.text, user, schema=Sections, max_output_tokens=7000)
 
 
-def has_only_real_names(text: str, shown: str) -> bool:
-    """Every code name must be somewhere in what the model was shown."""
-    words = [word for name in CODE_NAME.findall(text) for word in WORD.findall(name)]
-    shown = shown.lower()  # a name can start a sentence
-    return all(word.lower() in shown for word in [*words, *SNAKE_CASE.findall(text)])
-
-
-def check_sections(raw: Sections, excerpts: list[Excerpt], ids: dict[str, str], shown: str) -> tuple[list[dict], int]:
-    """Return the sections with only the paragraphs that can be checked, and how many were dropped."""
+def check_chapter(
+    raw: Sections, excerpts: list[Excerpt], ids: dict[str, str], shown: str
+) -> tuple[dict | None, list[dict], int]:
+    """Return the short answer and the sections with only what can be checked, and how many paragraphs were dropped."""
     shown_lines = {one.path: one.text.count("\n") + 1 for one in excerpts}
     book = SourceBook({ids[path]: path for path in shown_lines}, shown_lines)
-    names = {ids[path]: f"`{posixpath.basename(path)}`" for path in shown_lines}
-    sections, dropped = [], 0
+
+    def check(paragraph: Paragraph) -> dict | None:
+        places = [place for place in book.check(paragraph.sources) if place.start]
+        if not places or not paragraph.text.strip() or not has_only_real_names(paragraph.text, shown):
+            return None
+        return {"text": name_files(paragraph.text, book.paths_by_id), "sources": [asdict(place) for place in places]}
+
+    in_short = check(raw.in_short)
+    sections, dropped = [], int(in_short is None)
     for section in raw.sections:
-        kept = []
-        for paragraph in section.paragraphs:
-            places = [place for place in book.check(paragraph.sources) if place.start]
-            if places and paragraph.text.strip() and has_only_real_names(paragraph.text, shown):
-                text = FILE_ID.sub(lambda found: names.get(found[1], found[0]), paragraph.text)  # no reader knows F3
-                kept.append({"text": text.strip(), "sources": [asdict(place) for place in places]})
-            else:
-                dropped += 1
+        kept = [good for paragraph in section.paragraphs if (good := check(paragraph))]
+        dropped += len(section.paragraphs) - len(kept)
         if kept:
             sections.append({"heading": clean(section.heading, 80), "paragraphs": kept})
-    return sections, dropped
+    return in_short, sections, dropped
 
 
 def explain(
@@ -113,27 +112,30 @@ def explain(
     code: list[list[Excerpt]],
     ids: dict[str, str],
     edges: list[Edge],
+    about: str = "",
 ) -> Explanation:
     result = Explanation()
     wanted = [(topic, excerpts) for topic, excerpts in zip(topics, code) if excerpts]
 
-    def write(job: tuple[Topic, list[Excerpt]]) -> tuple[str, list[dict], int, str | None]:
+    def write(job: tuple[Topic, list[Excerpt]]) -> tuple[dict | None, list[dict], int, str | None]:
         topic, excerpts = job
-        request = write_request(topic, excerpts, ids, edges)
+        others = [other.name for other, _ in wanted if other is not topic]
+        request = write_request(topic, excerpts, ids, edges, about, others)
         try:
             reply = router.ask(request, budget)
         except (AllModelsFailed, BudgetExhausted) as error:
-            return "", [], 0, str(error)
-        return clean(reply.data.title), *check_sections(reply.data, excerpts, ids, request.user), None
+            return None, [], 0, str(error)
+        return *check_chapter(reply.data, excerpts, ids, request.user), None
 
     with ThreadPoolExecutor(max(1, len(wanted))) as pool:
-        for (topic, excerpts), (title, sections, dropped, problem) in zip(wanted, pool.map(write, wanted)):
+        for (topic, excerpts), (in_short, sections, dropped, problem) in zip(wanted, pool.map(write, wanted)):
             result.dropped += dropped
             result.problem = result.problem or problem
             if sections:
                 files = [excerpt.path for excerpt in excerpts]
-                name = f"{topic.name}: {title}" if topic.is_half and title else topic.name
-                result.topics.append({"name": name, "files": files, "sections": sections})
+                result.topics.append(
+                    {"name": topic.name, "question": topic.question, "in_short": in_short, "files": files, "sections": sections}
+                )
             else:
                 result.missing.append(topic.name)
     return result

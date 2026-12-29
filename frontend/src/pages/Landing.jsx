@@ -1,4 +1,4 @@
-import { FolderTree, MessageSquareText, SearchCheck, Workflow } from 'lucide-react'
+import { BookOpenText, MessageSquareText, SearchCheck, Workflow } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { startAnalysis } from '../api.js'
@@ -10,7 +10,7 @@ import '../styles/landing.css'
 import { useTitle } from '../useTitle.js'
 
 const OFFERS = [
-  [FolderTree, 'Summary and file tree', 'What the project does, how to set it up and where to start reading.'],
+  [BookOpenText, 'What, why and how', 'What the project does, which problem it solves and how it works, in chapters.'],
   [Workflow, 'Architecture map', 'The main parts. Every arrow is an import, a call or a request in the code.'],
   [SearchCheck, 'Verified review', 'A second AI model tries to disprove each finding. You see its reasons.'],
   [MessageSquareText, 'Ask the repo', 'Answers that link to the exact files and lines they come from.'],
@@ -71,7 +71,7 @@ export default function Landing() {
           <div>
             <h1>See what your code is hiding.</h1>
             <p className="hero-line">
-              RepoLens reads a public GitHub repository and gives you a summary, an architecture map and a code review, with a
+              RepoLens reads a public GitHub repository and explains what it does and how, with an architecture map, a code review and a
               link to the lines behind every statement.
             </p>
             <UrlForm onSubmit={analyze} busy={busy} error={error} />

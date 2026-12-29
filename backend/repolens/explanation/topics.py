@@ -1,7 +1,6 @@
-"""Chooses the topics of the detailed explanation, and the code that belongs to each one.
+"""The chapters of the detailed explanation, and the code that belongs to each one.
 
-The groups of the diagram become the topics, so both tabs tell the same story. The model that
-writes about a topic sees the code of its files, not a summary of it.
+The model that writes about a topic sees the code of its files, not a summary of it.
 """
 
 import posixpath
@@ -12,7 +11,7 @@ from repolens.parsing.graph import Edge, is_test
 from repolens.review.groups import Excerpt, number_lines
 from repolens.tokens import estimate_tokens
 
-MAX_TOPICS = 5  # one model call each
+MAX_TOPICS = 7  # one model call each
 TOPIC_TOKENS = 16_000  # with more code per call, the texts became shorter and not better
 
 
@@ -20,46 +19,11 @@ TOPIC_TOKENS = 16_000  # with more code per call, the texts became shorter and n
 class Topic:
     name: str
     paths: tuple[str, ...]
-    is_half: bool = False  # then the model adds a title, to tell the two halves apart
-
-
-def topics_from_diagram(nodes: list[dict], texts: dict[str, str]) -> list[Topic]:
-    groups: dict[str, list[str]] = {}
-    for node in nodes:
-        groups.setdefault(node["group"] or "Other parts", []).append(node["path"])
-    return split_large(merge_small(groups), texts)
-
-
-def merge_small(groups: dict[str, list[str]]) -> list[Topic]:
-    """Join the smallest groups until there are few enough."""
-    parts = [([name], paths) for name, paths in groups.items()]
-    while len(parts) > MAX_TOPICS:
-        # Of groups with the same size, the later ones: the diagram names the important ones first.
-        smallest = sorted(reversed(parts), key=lambda part: len(part[1]))[:2]
-        first, second = sorted(smallest, key=parts.index)
-        parts[parts.index(first)] = (first[0] + second[0], first[1] + second[1])
-        parts.remove(second)
-    return [Topic(" and ".join(filter(None, [", ".join(n[:-1]), n[-1]])), tuple(paths)) for n, paths in parts]
-
-
-def split_large(topics: list[Topic], texts: dict[str, str]) -> list[Topic]:
-    """Use calls that are left for topics whose code does not fit into one."""
-    result = []
-    spare = MAX_TOPICS - len(topics)
-    for topic in topics:
-        paths = sorted(topic.paths)  # files with similar names usually belong together
-        sizes = [estimate_tokens(texts[path]) for path in paths]
-        if spare > 0 and len(paths) > 1 and sum(sizes) > TOPIC_TOKENS:
-            spare -= 1
-            middle = min(range(1, len(paths)), key=lambda n: abs(sum(sizes[:n]) - sum(sizes[n:])))
-            result += [Topic(topic.name, tuple(half), is_half=True) for half in (paths[:middle], paths[middle:])]
-        else:
-            result.append(topic)
-    return result
+    question: str = ""  # what the reader wants to know
 
 
 def topics_from_folders(ranked: list[str]) -> list[Topic]:
-    """Used when there is no diagram: the folders of the most important files."""
+    """Used when no model could plan the chapters: the folders of the most important files."""
     folders: dict[str, tuple[str, ...]] = {}
     for path in ranked:
         name = posixpath.dirname(path) or "Main folder"

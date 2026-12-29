@@ -1,22 +1,22 @@
-// All files of the repository. The number beside a file counts its findings and opens them.
+// All files of the repository: the main ones by importance, and everything in its folders. The number beside a file counts
+// its findings and opens them.
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { buildTree, foldersOf } from '../fileTree.js'
 import { count } from '../places.js'
+import Page, { Section } from './Page.jsx'
 
 const SMALL_REPOSITORY = 40 // files; here all folders start open
 
-function FileRow({ file, label, note, indent = 0, counts, selected, onSelect, onShowFindings }) {
-  const active = file.path === selected
+function FileRow({ file, label, note, indent = 0, counts, onSelect, onShowFindings }) {
   const findings = counts.get(file.path)
   return (
-    <div className={`tree-row ${active ? 'tree-active' : ''}`}>
+    <div className="tree-row">
       <button
         type="button"
         className={`tree-file ${file.skip_reason ? 'tree-skipped' : ''}`}
         style={{ paddingLeft: `${indent * 0.85 + 1.6}rem` }}
         onClick={() => onSelect(file.path)}
-        aria-current={active ? 'true' : undefined}
         title={file.skip_reason ? `${file.path} (skipped: ${file.skip_reason})` : file.path}
       >
         {label}
@@ -77,40 +77,34 @@ function Entries({ node, depth, ...rest }) {
   )
 }
 
-export default function FileTree({ files, ...shared }) {
-  const { counts, selected } = shared
-  const [view, setView] = useState('folders')
+export default function FilesTab({ files, ...shared }) {
+  const { counts } = shared
   const [chosen, setChosen] = useState({}) // folders that the reader opened or closed
-  const list = useRef(null)
   const tree = useMemo(() => buildTree(files), [files])
   const ranked = useMemo(() => files.filter((file) => file.file_id), [files]) // the API sends these in rank order
   const onTheWay = useMemo(() => new Set([...counts.keys()].flatMap(foldersOf)), [counts])
-
   const isOpen = (path) => chosen[path] ?? (files.length <= SMALL_REPOSITORY || !path.includes('/') || onTheWay.has(path))
 
-  // A citation can open a file in a closed folder. The tree then shows where that file is.
-  useEffect(() => {
-    if (!selected) return
-    setChosen((folders) => ({ ...folders, ...Object.fromEntries(foldersOf(selected).map((path) => [path, true])) }))
-  }, [selected])
-  useEffect(() => {
-    if (selected) list.current?.querySelector('.tree-active')?.scrollIntoView?.({ block: 'nearest' })
-  }, [selected, chosen])
-
+  const sections = [
+    ...(ranked.length > 0 ? [{ id: 'files-main', title: 'Main files' }] : []),
+    { id: 'files-all', title: 'All files' },
+  ]
   return (
-    <nav aria-label="Files" className="tree">
-      <div className="tree-views">
-        {[
-          ['folders', 'By folder'],
-          ['rank', 'By importance'],
-        ].map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <div ref={list} className="tree-list">
-        {view === 'folders' ? (
+    <Page sections={sections}>
+      {ranked.length > 0 && (
+        <Section id="files-main" title="Main files">
+          <p className="prose muted small">The code files, the most used ones first. Select a file to read it.</p>
+          <ol aria-label="Files by importance" className="tree tree-ranked">
+            {ranked.map((file, index) => (
+              <li key={file.path}>
+                <FileRow file={file} label={`${index + 1}. ${file.path}`} note={file.note} {...shared} />
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
+      <Section id="files-all" title="All files">
+        <div className="tree">
           <Entries
             node={tree}
             depth={0}
@@ -118,16 +112,8 @@ export default function FileTree({ files, ...shared }) {
             onToggle={(path) => setChosen({ ...chosen, [path]: !isOpen(path) })}
             {...shared}
           />
-        ) : (
-          <ol aria-label="Files by importance" className="tree-ranked">
-            {ranked.map((file, index) => (
-              <li key={file.path}>
-                <FileRow file={file} label={`${index + 1}. ${file.path}`} note={file.note} {...shared} />
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-    </nav>
+        </div>
+      </Section>
+    </Page>
   )
 }

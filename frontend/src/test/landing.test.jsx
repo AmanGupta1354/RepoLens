@@ -21,7 +21,7 @@ test('says what is sent where before anything is sent', () => {
   start()
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('See what your code is hiding.')
   expect(screen.getByText('Public repositories only: free LLM providers may use submitted code.')).toBeTruthy()
-  expect(screen.getByText('A full analysis takes 2 to 10 minutes.')).toBeTruthy()
+  expect(screen.getByText('A full analysis takes 5 to 10 minutes.')).toBeTruthy()
 })
 
 test.each(['', 'hello', 'http://github.com/a/b', 'https://github.com/a', 'https://github.com/a/b/tree/main', 'https://evil.example/a/b'])(
@@ -69,7 +69,7 @@ test('says which key is missing, and what works without it', async () => {
   start(provider('groq', false), provider('gemini', false), provider('ollama', false, false))
   const text = (await screen.findByRole('status')).textContent
   expect(text).toMatch(/^No AI model can be used yet\./)
-  expect(text).toContain('file tree')
+  expect(text).toContain('list of files')
   expect(text).not.toContain('config.yaml')
 })
 

@@ -29,6 +29,7 @@ const show = (props = {}) => {
   )
   return { onOpen, onShowFindings, ...view }
 }
+const section = (name) => within(screen.getByRole('heading', { name }).closest('section'))
 const part = (container, id) =>
   waitFor(() => {
     const element = container.querySelector(`.diagram-paper:not([hidden]) :is(.node, .edgeLabel)[data-id="${id}"]`)
@@ -75,7 +76,7 @@ test('parts with findings are marked, explained in the legend and listed', async
   expect((await part(container, 'F2')).hasAttribute('data-affected')).toBe(true)
   expect((await part(container, 'F1')).hasAttribute('data-affected')).toBe(false)
   expect(screen.getByText('Has findings')).toBeTruthy()
-  const list = within(screen.getByRole('region', { name: 'Parts with findings' }))
+  const list = section('Parts with findings')
   expect(list.getAllByRole('listitem')).toHaveLength(1)
   fireEvent.click(list.getByRole('button', { name: 'Show 2 findings' }))
   expect(onShowFindings).toHaveBeenCalledWith('app/orders.py')
@@ -90,7 +91,7 @@ test('uncertain arrows are dashed and say so in the list', async () => {
   const style = (id) => container.querySelector(`.edge[data-id="${id}"]`).getAttribute('class')
   expect(style('L_F1_F2_0')).toContain('edge-pattern-solid')
   expect(style('L_F2_F3_0')).toContain('edge-pattern-dotted')
-  const rows = within(screen.getByRole('region', { name: /^Connections/ })).getAllByRole('listitem')
+  const rows = section('Connections').getAllByRole('listitem')
   expect(rows[0].textContent).not.toContain('matched by name')
   expect(rows.find((row) => row.textContent.includes('reads')).textContent).toContain('Likely, matched by name only')
 })

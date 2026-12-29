@@ -3,9 +3,9 @@ import { isFinished } from './api.js'
 
 const STEPS = [
   ['Read the code', ['download', 'secrets', 'parse', 'map']],
-  ['Write the summary', ['notes', 'summary']],
+  ['Explain the project', ['notes', 'explanation']],
   ['Map the architecture', ['architecture']],
-  ['Explain the parts', ['explanation']],
+  ['Write the summary', ['summary']],
   ['Check the findings', ['scan', 'review', 'verify']],
   ['Prepare chat', ['index', 'vectors']],
 ]
@@ -18,10 +18,10 @@ const DOING = {
   index: 'Making the code searchable by words',
   vectors: 'Making the code searchable by meaning',
   notes: 'Describing the main files',
-  summary: 'Writing the summary',
+  summary: 'Writing what it is, why it exists and how it works',
   architecture: 'Choosing the main parts',
   scan: 'Running the code scanners',
-  explanation: 'Explaining each part in detail',
+  explanation: 'Writing one chapter for each thing it does',
   review: 'Reading the main files for problems',
   verify: 'Trying to disprove each finding',
 }

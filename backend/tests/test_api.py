@@ -157,23 +157,44 @@ def test_overview_and_notes_are_returned(client):
     assert source["path"] in ("app/main.py", "app/tools.py") and (source["start"], source["end"]) == (1, 2)
     notes = {f["path"]: f["note"] for f in body["files"]}
     assert notes["app/main.py"].startswith("Note for F") and notes["logo.png"] is None
-    # Notes, summary, diagram, explanation and two for the review. Embeddings are counted apart.
-    assert body["usage"]["calls"] == 6
+    # Notes, plan, one chapter, story, facts, diagram and two for the review. Embeddings are counted apart.
+    assert body["usage"]["calls"] == 8
 
 
 def test_the_explanation_is_returned_with_its_sources(client):
     analysis_id, body = analyse(client)
     [topic] = body["explanation"]["topics"]
-    assert topic["name"] == "Core" and sorted(topic["files"]) == ["app/main.py", "app/tools.py"]
+    assert (topic["name"], topic["question"]) == ("Adding numbers", "How is one added?") and topic["in_short"]["text"] == "It starts here."
+    assert sorted(topic["files"]) == ["app/main.py", "app/tools.py"]
     [source] = topic["sections"][0]["paragraphs"][0]["sources"]
     assert (source["start"], source["end"]) == (1, 1) and source["path"] in topic["files"]
-    assert body["explanation"]["missing"] == [] and detail(body, "explanation") == "1 paragraph about 1 part"
+    assert body["explanation"]["missing"] == [] and detail(body, "explanation") == "1 paragraph in 1 chapter"
 
 
-def test_without_a_diagram_the_folders_are_explained(client, models):
-    models.architecture = lambda user: httpx.Response(400, json={"error": {"message": "DEGRADED"}})
+def test_without_a_plan_the_folders_are_explained(client, models):
+    models.outline = lambda user: httpx.Response(400, json={"error": {"message": "DEGRADED"}})
     _, body = analyse(client)
-    assert body["architecture"] is None and [t["name"] for t in body["explanation"]["topics"]] == ["app"]
+    assert stages(body)["explanation"] == "done" and [t["name"] for t in body["explanation"]["topics"]] == ["app"]
+
+
+def test_the_summary_is_written_from_the_chapters(client, models):
+    analyse(client)
+    users = [body["messages"][1]["content"] for _, body in models.requests if "messages" in body]
+    [story] = [user for user in users if "Finished chapters" in user]
+    assert re.search(r"# Adding numbers\nIt starts here. \[F\d:1-1\]\n## How it works", story)
+
+
+def test_without_an_explanation_there_is_still_a_summary(client, models):
+    models.explanation = lambda user: httpx.Response(400, json={"error": {"message": "DEGRADED"}})
+    _, body = analyse(client)
+    assert (stages(body)["explanation"], stages(body)["summary"]) == ("failed", "done") and body["summary"]["problem"]
+
+
+def test_a_summary_without_its_technical_part_is_partial(client, models):
+    models.summary = lambda user: "not json"
+    _, body = analyse(client)
+    assert (body["status"], stages(body)["summary"]) == ("partial", "partial")
+    assert "The technical part is missing." in detail(body, "summary") and body["summary"]["overview"] and not body["summary"]["stack"]
 
 
 def test_an_explanation_that_is_all_invented_is_not_shown(client, models):
@@ -181,7 +202,7 @@ def test_an_explanation_that_is_all_invented_is_not_shown(client, models):
     _, body = analyse(client)
     assert (body["status"], stages(body)["explanation"], stages(body)["review"]) == ("partial", "failed", "done")
     assert body["explanation"] is None
-    assert "Dropped 1 that did not match the code. Some parts have no text" in detail(body, "explanation")
+    assert "Dropped 2 that did not match the code. Some chapters have no text" in detail(body, "explanation")
 
 
 def test_the_diagram_is_returned_with_its_evidence(client):
@@ -236,7 +257,7 @@ def test_a_partial_result_is_tried_again_and_reuses_saved_answers(client, models
     second, body = analyse(client)
     assert second != first and body["status"] == "complete"
     asked = [body["messages"][0]["content"] for _, body in models.requests]  # fails if an embedding was sent again
-    assert asked and all("overview of a code repository" in system for system in asked)
+    assert asked and all("technical overview" in system for system in asked)
 
 
 def test_when_the_call_budget_runs_out_the_result_is_partial(client, monkeypatch):
@@ -420,7 +441,7 @@ def idle(client):
     raise AssertionError("the analysis did not stop")
 
 
-@pytest.mark.parametrize(("function", "stage"), [("download", "download"), ("write_summary", "summary")])
+@pytest.mark.parametrize(("function", "stage"), [("download", "download"), ("plan_chapters", "explanation")])
 def test_a_running_analysis_can_be_cancelled(client, held, models, function, stage):
     reached, go_on = held(function)
     analysis_id = client.post("/api/analyses", json={"url": URL}).json()["id"]
@@ -434,7 +455,7 @@ def test_a_running_analysis_can_be_cancelled(client, held, models, function, sta
     for body in (before, after):
         assert (body["status"], body["error"]) == ("cancelled", "You cancelled this analysis.")
         assert stages(body)[stage] == "failed" and stages(body)["review"] == "waiting"
-    assert after["explanation"] is None  # no later stage started
+    assert after["explanation"] is None and stages(after)["summary"] == "waiting"  # no later stage started
     assert {name for name, _ in models.requests[calls:]} <= {"nemotron_embed"}  # that request was already on its way
 
     again = client.post("/api/analyses", json={"url": URL}).json()

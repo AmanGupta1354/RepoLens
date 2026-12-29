@@ -1,35 +1,44 @@
-"""Writes the overview of a repository. Every statement must cite a real file, or it is dropped."""
+"""Writes the opening page of a report. Every statement must cite a real file, or it is dropped.
 
-import posixpath
-import re
+It takes two calls. The "story" says what the project is, which problem it solves and how it works. It is written
+from the finished chapters of the explanation, because file names alone only show how a project is built. The
+second call writes the technical facts: main parts, tools, setup and where to start reading.
+"""
+
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
 from pydantic import BaseModel, Field
 
-from repolens.llm.budget import Budget
+from repolens.llm.budget import Budget, BudgetExhausted
 from repolens.llm.prompting import load_prompt, wrap_untrusted
-from repolens.llm.router import LlmRequest, LlmRouter
-from repolens.summary.sources import Source, SourceBook, count_lines, find_path
+from repolens.llm.router import AllModelsFailed, LlmRequest, LlmRouter
+from repolens.summary.material import Material
+from repolens.summary.sources import ModelText, Source, SourceBook, count_lines, find_path, has_only_real_names, name_files
 
-MAX_DOCUMENTS = 10
-README_CHARS = 8000
-MANIFEST_CHARS = 2000
-MANIFESTS = re.compile(
-    r"(package\.json|requirements[\w-]*\.txt|pyproject\.toml|setup\.py|pipfile|dockerfile|docker-compose\.ya?ml"
-    r"|compose\.ya?ml|makefile|go\.mod|cargo\.toml|pom\.xml|build\.gradle|gemfile|composer\.json|\.env\.example)",
-    re.IGNORECASE,
-)
+STORY_PARTS = ("overview", "problem", "features", "flow", "ideas", "limits")
+FACT_PARTS = ("stack", "setup", "modules")
 
 
-class Sentence(BaseModel):
-    text: str
+class Statement(BaseModel):
+    text: ModelText
     sources: list[Source]
 
 
-class Module(BaseModel):
+class Named(BaseModel):
     name: str
-    text: str = Field(description="What this part does, in one or two sentences")
+    text: ModelText
     sources: list[Source]
+
+
+class Story(BaseModel):
+    overview: list[Statement] = Field(min_length=1)
+    problem: list[Statement] = Field(min_length=1)
+    problem_is_stated: bool
+    features: list[Named] = Field(min_length=1)
+    flow: list[Named] = Field(min_length=1)
+    ideas: list[Named]
+    limits: list[Statement]
 
 
 class Step(BaseModel):
@@ -37,11 +46,10 @@ class Step(BaseModel):
     reason: str
 
 
-class Summary(BaseModel):
-    overview: list[Sentence] = Field(min_length=3, max_length=10)
-    stack: list[Sentence]
-    setup: list[Sentence]
-    modules: list[Module]
+class Facts(BaseModel):
+    modules: list[Named]
+    stack: list[Statement]
+    setup: list[Statement]
     reading_order: list[Step]
 
 
@@ -49,64 +57,82 @@ class SummaryRejected(Exception):
     pass
 
 
-def pick_documents(texts: dict[str, str]) -> list[str]:
-    """The README first, then files that say how the project is built. Files near the top win."""
+def describe_chapters(topics: list[dict], ids: dict[str, str]) -> str:
+    """The checked explanation as text, with its sources, so that the opening page can cite the same lines."""
 
-    def is_readme(path: str) -> bool:
-        return posixpath.basename(path).lower().startswith("readme")
+    def line(paragraph: dict) -> str:
+        places = ", ".join(f"{ids[one['path']]}:{one['start']}-{one['end']}" for one in paragraph["sources"])
+        return f"{paragraph['text']} [{places}]"
 
-    wanted = [path for path in texts if is_readme(path) or MANIFESTS.fullmatch(posixpath.basename(path))]
-    return sorted(wanted, key=lambda path: (path.count("/"), not is_readme(path), path))[:MAX_DOCUMENTS]
+    parts = []
+    for topic in topics:
+        parts.append(f"# {topic['name']}")
+        parts += [line(topic["in_short"])] if topic["in_short"] else []
+        for section in topic["sections"]:
+            parts += [f"## {section['heading']}", *map(line, section["paragraphs"])]
+    return "\n".join(parts)
 
 
 def write_summary(
-    router: LlmRouter, budget: Budget, repo: str, repo_map: str, ids: dict[str, str], texts: dict[str, str]
-) -> tuple[dict, int]:
-    """Return the checked summary, and how many statements were dropped for lack of a real source."""
-    document_ids = {path: f"D{i}" for i, path in enumerate(pick_documents(texts), start=1)}
-    documents = []
-    for path, file_id in document_ids.items():
-        limit = README_CHARS if posixpath.basename(path).lower().startswith("readme") else MANIFEST_CHARS
-        lines = texts[path][:limit].removesuffix("\n").split("\n")
-        body = "\n".join(f"{n}| {line}" for n, line in enumerate(lines, start=1))
-        documents.append(f"=== {file_id} {path} ===\n{body}")
+    router: LlmRouter, budget: Budget, repo: str, repo_map: str, material: Material, topics: list[dict], texts: dict[str, str]
+) -> tuple[dict, int, str | None]:
+    """Return the checked summary, how many statements had no real source, and what went wrong with the second half."""
+    chapters = wrap_untrusted(describe_chapters(topics, material.ids) or "(none)")
+    index, documents = wrap_untrusted(repo_map), wrap_untrusted(material.documents or "(none)")
+    story, facts = load_prompt("story"), load_prompt("summary")
+    # The task comes after the data, so it is the last thing the model reads.
+    requests = [
+        LlmRequest(
+            "story", story.version, story.text,
+            f"Project: {repo}\n\n{material.as_data()}\n\nFinished chapters:\n{chapters}\n\nNow write the opening page.",
+            schema=Story, max_output_tokens=8000,
+        ),
+        LlmRequest(
+            "summary", facts.version, facts.text,
+            f"Repository: {repo}\n\nFile index:\n{index}\n\nDocuments:\n{documents}\n\nNow write the technical overview.",
+            schema=Facts, max_output_tokens=4000,
+        ),
+    ]  # fmt: skip
+    paths_by_id = {file_id: path for path, file_id in material.ids.items()}
+    book = SourceBook(paths_by_id, {path: count_lines(texts[path]) for path in material.ids})
 
-    prompt = load_prompt("summary")
-    user = f"Repository: {repo}\n\nFile index:\n{wrap_untrusted(repo_map)}\n\nDocuments:\n" + wrap_untrusted(
-        "\n\n".join(documents) or "(none)"
-    )
-    user += "\n\nNow write the overview of this repository."  # after the data, so it is the last thing the model reads
-    request = LlmRequest("summary", prompt.version, prompt.text, user, schema=Summary, max_output_tokens=4000)
-    raw: Summary = router.ask(request, budget).data
-
-    paths_by_id = {file_id: path for path, file_id in (ids | document_ids).items()}
-    line_counts = {path: count_lines(texts[path]) for path in paths_by_id.values()}
-    return check_summary(raw, SourceBook(paths_by_id, line_counts))
+    with ThreadPoolExecutor(2) as pool:
+        first, second = [pool.submit(router.ask, request, budget) for request in requests]
+        summary, dropped = check_story(first.result().data, book, requests[0].user)
+        try:
+            more, more_dropped = check_facts(second.result().data, book, requests[1].user)
+        except (AllModelsFailed, BudgetExhausted) as error:
+            return summary | dict.fromkeys((*FACT_PARTS, "reading_order"), []), dropped, str(error)
+    return summary | more, dropped + more_dropped, None
 
 
-def check_summary(raw: Summary, book: SourceBook) -> tuple[dict, int]:
-    dropped = 0
+def keep(items: list[Statement] | list[Named], book: SourceBook, shown: str) -> list[dict]:
+    """Drop what has no real source or names code that the model was not shown."""
+    kept = []
+    for item in items:
+        places = book.check(item.sources)
+        if places and item.text.strip() and has_only_real_names(item.text, shown):
+            text = name_files(item.text, book.paths_by_id)
+            kept.append(item.model_dump() | {"text": text, "sources": [asdict(place) for place in places]})
+    return kept
 
-    def keep(items: list[Sentence] | list[Module]) -> list[dict]:
-        nonlocal dropped
-        kept = []
-        for item in items:
-            places = book.check(item.sources)
-            if places and item.text.strip():
-                kept.append(item.model_dump() | {"sources": [asdict(place) for place in places]})
-            else:
-                dropped += 1
-        return kept
 
-    result = {name: keep(getattr(raw, name)) for name in ("overview", "stack", "setup", "modules")}
-    result["reading_order"], seen = [], set()
+def check_story(raw: Story, book: SourceBook, shown: str) -> tuple[dict, int]:
+    story = {part: keep(getattr(raw, part), book, shown) for part in STORY_PARTS}
+    if not story["overview"]:
+        raise SummaryRejected("The model's summary did not cite any real file, so it was not used.")
+    dropped = sum(len(getattr(raw, part)) - len(story[part]) for part in STORY_PARTS)
+    return story | {"problem_is_stated": raw.problem_is_stated}, dropped
+
+
+def check_facts(raw: Facts, book: SourceBook, shown: str) -> tuple[dict, int]:
+    facts = {part: keep(getattr(raw, part), book, shown) for part in FACT_PARTS}
+    dropped = sum(len(getattr(raw, part)) - len(facts[part]) for part in FACT_PARTS)
+    order = {}
     for step in raw.reading_order:
         path = find_path(step.file, book.paths_by_id)
         if path is None:
             dropped += 1
-        elif path not in seen:
-            seen.add(path)
-            result["reading_order"].append({"path": path, "reason": step.reason})
-    if not result["overview"]:
-        raise SummaryRejected("The model's summary did not cite any real file, so it was not used.")
-    return result, dropped
+        else:
+            order.setdefault(path, step.reason)
+    return facts | {"reading_order": [{"path": path, "reason": reason} for path, reason in order.items()]}, dropped

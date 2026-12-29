@@ -2,7 +2,7 @@ import { ArrowRight } from 'lucide-react'
 import { useMemo } from 'react'
 import { count, lineOf, samePlace, wholeFile } from '../places.js'
 import Diagram from './Diagram.jsx'
-import { Missing } from './Page.jsx'
+import Page, { Missing, Section } from './Page.jsx'
 import { SourceLink } from './Source.jsx'
 
 const placeOf = (evidence) => lineOf(evidence.src, evidence.line)
@@ -37,38 +37,44 @@ export default function ArchitectureTab({ diagram, counts, stage, running, open,
     const arrow = diagram.arrows.find((item) => item.source === source && item.target === target)
     if (arrow) onOpen(placeOf(arrow.evidence[0]))
   }
+  const sections = [
+    { id: 'map-diagram', title: 'Diagram' },
+    ...(affected.length > 0 ? [{ id: 'map-findings', title: 'Parts with findings' }] : []),
+    { id: 'map-connections', title: 'Connections' },
+  ]
   return (
-    <div className="architecture">
-      <Diagram
-        text={diagram.mermaid}
-        label={`Architecture diagram with ${diagram.nodes.length} files and ${diagram.arrows.length} connections, listed below`}
-        highlighted={highlighted}
-        affected={affectedIds}
-        onSelectNode={(id) => onOpen(wholeFile(nodes[id].path))}
-        onSelectArrow={openArrow}
-      >
-        <ul className="legend">
-          <li>
-            <span className="legend-line" aria-hidden="true" /> The code states this link
-          </li>
-          <li>
-            <span className="legend-line legend-dashed" aria-hidden="true" /> Likely, matched by name only
-          </li>
-          {affected.length > 0 && (
+    <Page sections={sections}>
+      <section id="map-diagram" aria-label="Diagram" tabIndex={-1} className="section">
+        <Diagram
+          text={diagram.mermaid}
+          label={`Architecture diagram with ${diagram.nodes.length} files and ${diagram.arrows.length} connections, listed below`}
+          highlighted={highlighted}
+          affected={affectedIds}
+          onSelectNode={(id) => onOpen(wholeFile(nodes[id].path))}
+          onSelectArrow={openArrow}
+        >
+          <ul className="legend">
             <li>
-              <span className="legend-box" aria-hidden="true" /> Has findings
+              <span className="legend-line" aria-hidden="true" /> The code states this link
             </li>
-          )}
-        </ul>
-      </Diagram>
-      <p className="prose muted small">
-        Select a box or an arrow to read its code. Every arrow is an import, a call or a request that RepoLens found in the code.
-        An AI model chose the parts and wrote the words.
-      </p>
+            <li>
+              <span className="legend-line legend-dashed" aria-hidden="true" /> Likely, matched by name only
+            </li>
+            {affected.length > 0 && (
+              <li>
+                <span className="legend-box" aria-hidden="true" /> Has findings
+              </li>
+            )}
+          </ul>
+        </Diagram>
+        <p className="prose muted small">
+          Select a box or an arrow to read its code. Every arrow is an import, a call or a request that RepoLens found in the code.
+          An AI model chose the parts and wrote the words.
+        </p>
+      </section>
 
       {affected.length > 0 && (
-        <section aria-labelledby="affected" className="section">
-          <h2 id="affected">Parts with findings</h2>
+        <Section id="map-findings" title="Parts with findings">
           <ul className="affected">
             {affected.map((node) => (
               <li key={node.id}>
@@ -80,11 +86,10 @@ export default function ArchitectureTab({ diagram, counts, stage, running, open,
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       )}
 
-      <section aria-labelledby="connections" className="section">
-        <h2 id="connections">Connections and where they are in the code</h2>
+      <Section id="map-connections" title="Connections">
         <ul className="connections">
           {diagram.arrows.map((arrow) => (
             <li key={`${arrow.source}-${arrow.target}`}>
@@ -110,7 +115,7 @@ export default function ArchitectureTab({ diagram, counts, stage, running, open,
             </li>
           ))}
         </ul>
-      </section>
-    </div>
+      </Section>
+    </Page>
   )
 }

@@ -19,7 +19,7 @@ test('every stage of the pipeline belongs to exactly one step', () => {
   const all = Object.fromEntries(STAGES.map((name) => [name, { status: 'done', started_at: at(0), finished_at: at(1) }]))
   const steps = stepsOf(progress('complete', all), 0)
   expect(steps.map((one) => one.label)).toEqual([
-    'Read the code', 'Write the summary', 'Map the architecture', 'Explain the parts', 'Check the findings', 'Prepare chat',
+    'Read the code', 'Explain the project', 'Map the architecture', 'Write the summary', 'Check the findings', 'Prepare chat',
   ])
   expect(steps.reduce((sum, one) => sum + one.seconds, 0)).toBe(STAGES.length)
   expect(steps.every((one) => one.status === 'done')).toBe(true)
