@@ -4,10 +4,12 @@ import json
 import re
 import threading
 import time
+from io import BytesIO
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
 from fakes import FakeModels, explain_first_line, verdict_on
 from repolens.db import Database
@@ -489,16 +491,17 @@ def test_other_host_names_are_refused(client):
 def test_the_report_can_be_downloaded(client, models):
     models.review = answer_about("app/tools.py", problem(quote=["2|     return x + 1"]))
     analysis_id, _ = analyse(client)
-    response = client.get(f"/api/analyses/{analysis_id}/report.md")
-    assert response.status_code == 200 and response.headers["content-type"] == "text/markdown; charset=utf-8"
-    assert response.headers["content-disposition"] == 'attachment; filename="someone-project-aaaaaaa.md"'
+    response = client.get(f"/api/analyses/{analysis_id}/report.pdf")
+    assert response.status_code == 200 and response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"] == 'attachment; filename="someone-project-aaaaaaa.pdf"'
     assert response.headers["x-content-type-options"] == "nosniff"
-    for part in ("# RepoLens report: project", "```mermaid\nflowchart TB", "#### [HIGH] [LIKELY]", "    return x + 1\n```"):
-        assert part in response.text
+    text = "".join(page.extract_text() for page in PdfReader(BytesIO(response.content)).pages)
+    for part in ("RepoLens report", "Architecture", "Likely problems (1)", "return x + 1"):
+        assert part in text
 
 
 def test_only_a_finished_analysis_has_a_report(client, monkeypatch):
-    assert client.get("/api/analyses/nope/report.md").status_code == 404
+    assert client.get("/api/analyses/nope/report.pdf").status_code == 404
 
     def broken(url, sha):
         raise IngestError("Too big.")
@@ -506,4 +509,4 @@ def test_only_a_finished_analysis_has_a_report(client, monkeypatch):
     monkeypatch.setattr(graph, "download", broken)
     analysis_id, body = analyse(client)
     assert body["status"] == "failed"
-    assert client.get(f"/api/analyses/{analysis_id}/report.md").status_code == 409
+    assert client.get(f"/api/analyses/{analysis_id}/report.pdf").status_code == 409

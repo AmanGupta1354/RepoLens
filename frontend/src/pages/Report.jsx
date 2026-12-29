@@ -1,8 +1,8 @@
 // The report of an analysis on the server. It also works while the analysis is still running.
-import { Download } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { getFile, hasReport, isFinished, reportUrl, startAnalysis } from '../api.js'
+import { getFile, hasReport, isFinished, startAnalysis } from '../api.js'
+import DownloadReport from '../components/DownloadReport.jsx'
 import SiteHeader from '../components/SiteHeader.jsx'
 import ReportView from '../report/ReportView.jsx'
 import { useChat } from '../report/useChat.js'
@@ -105,12 +105,7 @@ export default function Report() {
       notices={<Notices analysis={analysis} lost={lost} watched={watched} />}
       actions={
         <>
-          {hasReport(analysis.status) && (
-            <a href={reportUrl(id)} download className="link">
-              <Download aria-hidden="true" size={16} /> Download{' '}
-              <span className="not-on-phones">report</span>
-            </a>
-          )}
+          {hasReport(analysis.status) && <DownloadReport id={id} />}
           <Link to="/" className="link">
             New analysis
           </Link>

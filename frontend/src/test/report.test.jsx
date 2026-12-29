@@ -120,7 +120,7 @@ test('the finished parts can be read while the others are still being made', asy
   expect(screen.getByText(/The summary is written last/)).toBeTruthy()
   expect(screen.getByText(/Still working/).textContent).toContain('map the architecture')
   expect(screen.getByRole('link', { name: 'See the progress' }).getAttribute('href')).toBe('/analyzing/abc')
-  expect(screen.queryByRole('link', { name: 'Download report' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Download PDF' })).toBeNull()
   expect(screen.getByRole('complementary', { name: 'Contents' }).textContent).toContain('The contents of this tab appear here.')
   fireEvent.click(screen.getByRole('tab', { name: 'Files' }))
   expect(tree().getByRole('button', { name: 'main.py' })).toBeTruthy()
@@ -128,18 +128,45 @@ test('the finished parts can be read while the others are still being made', asy
   expect(screen.getByRole('tabpanel', { name: 'Architecture' }).textContent).toContain('Choosing the main parts')
 })
 
-test('a partial result says what is missing, can be downloaded, and can be run again', async () => {
+test('a partial result says what is missing, and can be downloaded and run again', async () => {
   const analysis = withStages({ ...complete, status: 'partial', summary: null }, { summary: ['failed', 'No model could answer.'] })
   const { server } = await openReport('Summary', analysis)
   expect(screen.getByText(/This result is partial/).textContent).toContain('Not finished: write the summary.')
   expect(screen.getByText('No model could answer.')).toBeTruthy()
-  const link = screen.getByRole('link', { name: 'Download report' })
-  expect([link.getAttribute('href'), link.hasAttribute('download')]).toEqual(['/api/analyses/abc/report.md', true])
+  expect(screen.getByRole('button', { name: 'Download PDF' })).toBeTruthy()
   server.answers['POST /api/analyses'] = [201, { id: 'new', reused: false }]
   server.answers['/api/analyses/new'] = [200, { ...waiting, id: 'new' }]
   click('Run it again')
   await vi.waitFor(() => expect(window.location.pathname).toBe('/analyzing/new'))
   expect(server.posted()).toEqual([['/api/analyses', { url: 'https://github.com/someone/project' }]])
+})
+
+test('the report is downloaded as a PDF, and the button says when it is not ready or did not work', async () => {
+  const saved = []
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    saved.push([this.href, this.download])
+  })
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:pdf', revokeObjectURL: () => {} }))
+  const { server } = await openReport()
+  let finish
+  const waitingForIt = new Promise((resolve) => (finish = resolve))
+  const pdf = {
+    ok: true, status: 200, blob: () => waitingForIt,
+    headers: new Headers({ 'content-disposition': 'attachment; filename="someone-project-aaaaaaa.pdf"' }),
+  }
+  fetch.mockImplementationOnce(async () => pdf)
+  click('Download PDF')
+  const button = await screen.findByRole('button', { name: 'Making PDF' })
+  expect(fetch.mock.lastCall[0]).toBe('/api/analyses/abc/report.pdf')
+  fireEvent.click(button) // a second click does not start it again
+  await act(async () => finish(new Blob()))
+  expect(saved).toEqual([['blob:pdf', 'someone-project-aaaaaaa.pdf']])
+
+  server.answers['/report.pdf'] = [500, null]
+  click('Download PDF')
+  expect((await screen.findByRole('alert')).textContent).toContain('had a problem (error 500)')
+  expect(saved).toHaveLength(1)
+  expect(await problems()).toEqual([])
 })
 
 test('a cancelled analysis shows only what was ready', async () => {
@@ -149,7 +176,7 @@ test('a cancelled analysis shows only what was ready', async () => {
   await openReport('Review', stopped)
   expect(screen.getByText(/You cancelled this analysis\. Only what was ready is shown/)).toBeTruthy()
   expect(screen.getByText('The code could not be reviewed.')).toBeTruthy()
-  expect(screen.queryByRole('link', { name: 'Download report' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Download PDF' })).toBeNull()
 })
 
 test('says when the connection is lost, until it is back', async () => {

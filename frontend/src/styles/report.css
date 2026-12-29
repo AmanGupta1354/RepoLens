@@ -29,6 +29,13 @@
   gap: 0 1.6rem;
   white-space: nowrap;
 }
+.report-problem {
+  align-self: center;
+  max-width: 22rem;
+  color: var(--coral);
+  font-size: var(--small);
+  white-space: normal;
+}
 .report-notices p {
   margin: 0 var(--gutter) 0.7rem;
   padding: 0.5rem 0.9rem;

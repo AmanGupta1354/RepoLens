@@ -25,10 +25,11 @@ RepoLens is being built in phases.
 | 5 | Scanners, code review and evidence checks | Done |
 | 6 | A second model that tries to disprove each finding | Done |
 | 7 | Detailed explanation, page index and a question bar on every page | Done |
-| 8 | Start page, Markdown report, keyboard and accessibility checks | Done |
+| 8 | Start page, report to download, keyboard and accessibility checks | Done |
 | 9 | Evaluation on repositories with known bugs | Done |
 | 10 | New interface: start page, live progress, report with chat beside it, cancel | Done |
 | 11 | Explanation by purpose: what the project does, why and how. Contents beside every page | Done |
+| 12 | The report as a designed PDF | Done |
 
 ## Setup
 
@@ -150,9 +151,10 @@ scanner reports.
 12. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
    added. The model also gets the purpose of the project and the statements of the summary and the explanation that fit the
    question. So it can also answer what the project is for. It sees nothing else.
-13. **Report.** A finished analysis can be downloaded as one Markdown file with the overview, the diagram, the explanation, the
-   findings and the file notes. Its links lead to the exact lines on GitHub, at the commit that was read. Chat answers are not
-   included.
+13. **Report.** "Download PDF" gives a finished analysis as a document to read or print: a cover that draws the files of the
+   repository as a map, clickable contents, the summary, the diagram, the explanation, the findings and the file notes. No model
+   is asked for it: our code draws the stored results. The sentences have no file names in them. Small numbers lead to a list of
+   sources at the end, and from there to the exact lines on GitHub, at the commit that was read. Chat answers are not included.
 
 ### The pages
 
@@ -208,8 +210,8 @@ The same commit is not analysed twice. Results are stored in `data/` on your com
 - The scanners only read files. They get copies with made-up names, a minimal environment without your keys, and orders to
   ignore the settings and "ignore this line" comments of the repository, so a repository cannot switch them off.
 - Model output is shown without HTML, links or images. Diagram labels are escaped, and the finished drawing is sanitized.
-- In the downloaded report, everything that has a meaning in Markdown is escaped, so a model's text cannot add links, images,
-  headings or mentions.
+- In the PDF, all text is escaped before it is drawn, so a model's text cannot add links, images or headings. Every link in it is
+  made by our code and leads to the analysed commit on GitHub or to another page of the PDF.
 
 ### The model router
 
@@ -319,5 +321,5 @@ npm --prefix frontend test
 
 ## Built with
 
-Python, FastAPI, Pydantic, LangGraph, SQLite, ChromaDB, Tree-sitter and NetworkX on the backend; React, React Router, Vite,
+Python, FastAPI, Pydantic, LangGraph, SQLite, ChromaDB, Tree-sitter, NetworkX and ReportLab on the backend; React, React Router, Vite,
 plain CSS, Mermaid and DOMPurify on the frontend; Ruff, Bandit, Semgrep and Gitleaks as code scanners.

@@ -16,7 +16,7 @@ from repolens.ingest.git_fetch import IngestError
 from repolens.ingest.github_url import InvalidRepoUrl, parse_github_url
 from repolens.llm.prompting import prompt_files_hash
 from repolens.pipeline.graph import STAGES
-from repolens.report.markdown import write_report
+from repolens.report.pdf import write_pdf
 from repolens.review.workspace import installed_tools
 from repolens.settings import ROOT
 
@@ -102,15 +102,15 @@ async def cancel_analysis(analysis_id: str, request: Request) -> dict:
     return {"status": load_progress(db, analysis_id)["status"]}
 
 
-@router.get("/{analysis_id}/report.md")
+@router.get("/{analysis_id}/report.pdf")
 def download_report(analysis_id: str, request: Request) -> Response:
     analysis = load_results(request.app.state.db, analysis_id)
     if analysis["status"] not in ("complete", "partial"):
         raise HTTPException(409, "Only a finished analysis has a report.")
-    name = f"{analysis['owner']}-{analysis['name']}-{analysis['commit_sha'][:7]}.md"
+    name = f"{analysis['owner']}-{analysis['name']}-{analysis['commit_sha'][:7]}.pdf"
     return Response(
-        write_report(analysis),
-        media_type="text/markdown",
+        write_pdf(analysis),
+        media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-Type-Options": "nosniff"},
     )
 
