@@ -21,13 +21,17 @@ test('a comet never jumps, always follows a line, and keeps its tail', () => {
     const comet = newComet(index, neighbours, random)
     let before = null
     let visited = 0
+    let longest = 0 // checked once after the minute, because 100,000 checks take seconds on a busy computer
+    let astray = 0
     for (let frame = 0; frame < 3600; frame++) { // one minute
       visited += move(comet, 1 / 60, points, neighbours, random).length
-      expect(neighbours[comet.from]).toContain(comet.to)
+      if (!neighbours[comet.from].includes(comet.to)) astray++
       const head = comet.trail[0]
-      if (before) expect(distance(head, before)).toBeLessThan(comet.pace / 60 + 0.01)
+      if (before) longest = Math.max(longest, distance(head, before))
       before = head
     }
+    expect(astray).toBe(0)
+    expect(longest).toBeLessThan(comet.pace / 60 + 0.01)
     expect(visited).toBeGreaterThan(5)
     const marks = alongTail(comet, 2.5)
     expect(marks[0]).toMatchObject({ part: 0, x: comet.trail[0].x })
