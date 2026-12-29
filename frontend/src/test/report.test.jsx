@@ -211,9 +211,9 @@ test('questions wait until the code is searchable, and then show earlier ones', 
 
 test('an example question is sent with one click', async () => {
   const { server } = await openReport('Summary', complete, { 'POST /chat': [201, answered('In main ⟦1⟧.')] })
-  click('Where does the program start?')
+  click('What problem does this project solve?')
   await screen.findByRole('button', { name: /^Source 1/ })
-  expect(server.posted()).toEqual([['/api/analyses/abc/chat', { question: 'Where does the program start?' }]])
+  expect(server.posted()).toEqual([['/api/analyses/abc/chat', { question: 'What problem does this project solve?' }]])
 })
 
 test('a hostile answer cannot add HTML, links or images', async () => {

@@ -148,7 +148,8 @@ scanner reports.
 11. **Second check.** Another model gets each finding and the code around it, including the functions that call it, and tries
    to disprove it. It never sees the first model's explanation, because that would lead it to agree.
 12. **Chat.** For each question, both searches are merged, and the code that calls or is called by the best results is
-   added. The model sees only those excerpts.
+   added. The model also gets the purpose of the project and the statements of the summary and the explanation that fit the
+   question. So it can also answer what the project is for. It sees nothing else.
 13. **Report.** A finished analysis can be downloaded as one Markdown file with the overview, the diagram, the explanation, the
    findings and the file notes. Its links lead to the exact lines on GitHub, at the commit that was read. Chat answers are not
    included.
@@ -178,8 +179,8 @@ The same commit is not analysed twice. Results are stored in `data/` on your com
   not exist are removed. A statement left without a link is dropped.
 - Every paragraph of the explanation must cite lines that the model was shown, and may only use code names that appear there.
   Other paragraphs are dropped.
-- A chat answer may only cite lines the model was shown. Without a valid citation, the chat says that the code does not
-  show an answer.
+- A chat answer may only cite lines the model was shown, or the lines behind a checked statement it was given. Without a valid
+  citation, the chat says that the code does not show an answer.
 - Every arrow in the diagram has at least one line of code behind it, listed under the diagram. A solid arrow is stated by
   the code. A dashed arrow was matched by name only, so it is likely but not certain.
 - Every review finding quotes lines of code. RepoLens compares each quoted line with the file, and drops the finding if one

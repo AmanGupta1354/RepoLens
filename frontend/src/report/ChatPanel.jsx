@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import Answer from './Answer.jsx'
 
-const EXAMPLES = ['Where does the program start?', 'How are errors handled?', 'What do the tests cover?']
+const EXAMPLES = ['What problem does this project solve?', 'How does it work, step by step?', 'How are errors handled?']
 
 function Conversation({ chat, ...links }) {
   const { messages, waiting, error, draft, setDraft, ask, ready } = chat
@@ -27,7 +27,7 @@ function Conversation({ chat, ...links }) {
       <div ref={list} className="chat-list">
         {empty && (
           <>
-            <p className="muted">Ask how something works or where it happens. Each answer shows the lines it is based on.</p>
+            <p className="muted">Ask what it is for, how something works or where it happens. Each answer shows the lines it is based on.</p>
             <ul className="chat-examples">
               {EXAMPLES.map((example) => (
                 <li key={example}>
