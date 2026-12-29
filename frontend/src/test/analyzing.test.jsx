@@ -25,7 +25,7 @@ test('shows what is being done, and the names of real files as they arrive', asy
   expect(step('Read the code').textContent).toContain('Downloading the repository')
   expect(step('Write the summary').textContent).toContain('waiting')
   expect(frontCard().textContent).toContain('Waiting for the files')
-  expect(document.title).toBe('Analyzing someone/project - RepoLens')
+  await vi.waitFor(() => expect(document.title).toBe('Analyzing someone/project - RepoLens')) // set just after the first drawing
   send(server, ranked)
   await vi.waitFor(() => expect(within(frontCard()).getByRole('heading').textContent).toBe('src/core/tools.py')) // the first by rank
   expect(document.body.textContent).not.toContain('logo.png') // it was skipped, so there is nothing to show

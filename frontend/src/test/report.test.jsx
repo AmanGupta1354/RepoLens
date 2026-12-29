@@ -202,7 +202,7 @@ test('an unknown report says so, and the title names the repository', async () =
   expect((await screen.findByRole('alert')).textContent).toBe('This analysis does not exist.')
   cleanup()
   await openReport()
-  expect(document.title).toBe('someone/project - RepoLens')
+  await vi.waitFor(() => expect(document.title).toBe('someone/project - RepoLens'))
 })
 
 // --- chat ---
