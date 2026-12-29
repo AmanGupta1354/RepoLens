@@ -133,9 +133,9 @@
 .card-scan {
   position: absolute;
   inset: 0;
-  border-top: 2px solid var(--violet);
-  background: rgb(8 12 27 / 0.55);
-  box-shadow: 0 -10px 34px 4px rgb(169 155 255 / 0.4);
+  border-top: 2px solid var(--beam);
+  background: color-mix(in srgb, var(--panel-deep) 55%, transparent);
+  box-shadow: 0 -10px 34px 4px color-mix(in srgb, var(--beam) 40%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   .card-scan {
@@ -218,7 +218,7 @@
   font: 400 0.8125rem/1.55rem var(--code);
 }
 .step-running svg {
-  color: var(--violet);
+  color: var(--accent);
 }
 .step-done svg {
   color: var(--mint);

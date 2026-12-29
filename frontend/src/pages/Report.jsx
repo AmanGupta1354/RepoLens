@@ -107,7 +107,8 @@ export default function Report() {
         <>
           {hasReport(analysis.status) && (
             <a href={reportUrl(id)} download className="link">
-              <Download aria-hidden="true" size={16} /> Download report
+              <Download aria-hidden="true" size={16} /> Download{' '}
+              <span className="not-on-phones">report</span>
             </a>
           )}
           <Link to="/" className="link">

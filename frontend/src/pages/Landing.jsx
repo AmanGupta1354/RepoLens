@@ -64,7 +64,7 @@ export default function Landing() {
   }
 
   return (
-    <div className="landing">
+    <>
       <SiteHeader />
       <main id="main">
         <div className="hero">
@@ -114,6 +114,6 @@ export default function Landing() {
         <p>RepoLens runs on your own computer, with free AI models.</p>
         <a href={GITHUB}>Source code on GitHub</a>
       </footer>
-    </div>
+    </>
   )
 }

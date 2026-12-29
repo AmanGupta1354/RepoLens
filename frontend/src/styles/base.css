@@ -1,19 +1,5 @@
-/* Design tokens and everything that all pages share.
-   Violet is for actions, coral for findings, amber for warnings, mint for things that passed. */
+/* Fonts, sizes and everything that all pages share. The colours are in themes.css. */
 :root {
-  --bg: #0b1022;
-  --panel: #131a31;
-  --panel-deep: #080c1b;
-  --line: #28314f;
-  --edge: #626d96; /* borders of form fields need more contrast than --line has */
-  --text: #eef0f8;
-  --muted: #9aa3c0;
-  --violet: #a99bff;
-  --violet-light: #c6bdff;
-  --amber: #f2bd78;
-  --coral: #ff8a7e;
-  --mint: #7fd9ba;
-
   --heading: 'Bodoni Moda Variable', 'Bodoni 72', Didot, serif;
   --ui: 'Instrument Sans Variable', system-ui, sans-serif;
   --code: 'JetBrains Mono Variable', ui-monospace, monospace;
@@ -21,7 +7,6 @@
   --small: 0.875rem;
   --radius: 6px;
   --side: clamp(1rem, 4vw, 4rem); /* space left and right of a page */
-  color-scheme: dark;
   scrollbar-color: var(--edge) transparent;
 }
 
@@ -70,11 +55,11 @@ h4 {
   line-height: 1.4;
 }
 a {
-  color: var(--violet);
+  color: var(--accent);
   text-underline-offset: 0.25em;
 }
 a:hover {
-  color: var(--violet-light);
+  color: var(--accent-strong);
 }
 code,
 pre {
@@ -103,7 +88,7 @@ svg {
   flex-shrink: 0;
 }
 :focus-visible {
-  outline: 2px solid var(--violet);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -111,7 +96,7 @@ svg {
   outline: none;
 }
 ::selection {
-  background: rgb(169 155 255 / 0.35);
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .sr-only {
@@ -128,8 +113,8 @@ svg {
   top: 0.5rem;
   left: 0.5rem;
   padding: 0.6rem 1rem;
-  background: var(--violet);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--on-accent);
   transform: translateY(-200%);
 }
 .skip:focus {
@@ -148,14 +133,37 @@ svg {
   overflow-wrap: anywhere;
 }
 
-/* The comets are behind the content and never take a click. */
-.comets {
+/* The silk and the comets are behind the content and never take a click. */
+.background {
   position: fixed;
   inset: 0;
   z-index: -1;
+  pointer-events: none;
+}
+.background canvas {
+  position: absolute;
   width: 100%;
   height: 100%;
-  pointer-events: none;
+}
+/* A veil where the text is, on the left and on phones everywhere, so that no bright line runs behind small letters. */
+.background::after {
+  --veil: color-mix(in srgb, var(--bg) var(--veil-strength), transparent);
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--veil) 40%, transparent 64%);
+  content: '';
+}
+@media (max-width: 1000px) {
+  .background::after {
+    background: var(--veil);
+  }
+}
+/* The report has text everywhere, so there the silk itself is faint. */
+.background-quiet .silk {
+  opacity: calc(100% - var(--veil-strength));
+}
+.background-quiet::after {
+  content: none;
 }
 
 /* --- Buttons and links that look like buttons --- */
@@ -177,17 +185,17 @@ svg {
     border-color 0.15s;
 }
 .button:hover:not(:disabled) {
-  border-color: var(--violet);
+  border-color: var(--accent);
   color: var(--text);
 }
 .button.primary {
-  border-color: var(--violet);
-  background: var(--violet);
-  color: var(--bg);
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .button.primary:hover:not(:disabled) {
-  border-color: var(--violet-light);
-  background: var(--violet-light);
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
 }
 .button:disabled {
   border-color: var(--line);
@@ -199,13 +207,13 @@ svg {
   align-items: center;
   gap: 0.4rem;
   min-height: 2.75rem;
-  color: var(--violet);
+  color: var(--accent);
   font-weight: 600;
   text-align: left;
   text-decoration: none;
 }
 .link:hover:not(:disabled) {
-  color: var(--violet-light);
+  color: var(--accent-strong);
   text-decoration: underline;
 }
 .link:disabled {
@@ -229,13 +237,18 @@ svg {
 .site-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 1rem;
   padding: 0.9rem var(--side);
+}
+.site-header nav {
+  margin-left: auto;
 }
 .site-header ul {
   display: flex;
   gap: clamp(0.8rem, 3vw, 2.2rem);
+}
+.site-header .theme-switch {
+  margin-left: clamp(0.2rem, 1.5vw, 1.2rem);
 }
 .site-header nav a {
   display: inline-flex;
@@ -246,21 +259,26 @@ svg {
   white-space: nowrap;
 }
 .site-header nav a:hover {
-  color: var(--violet-light);
+  color: var(--accent-strong);
 }
-@media (max-width: 480px) {
+@media (max-width: 640px) {
+  /* The links get a row of their own below the logo and the switch. */
   .site-header {
-    gap: 0.6rem;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    padding-bottom: 0.3rem;
   }
-  .site-header ul {
-    gap: 0.75rem;
+  .site-header .theme-switch {
+    margin-left: auto;
   }
   .site-header nav {
-    font-size: 0.8125rem;
+    order: 1;
+    width: 100%;
+    margin-left: 0;
+    font-size: var(--small);
   }
-  .logo {
-    font-size: 1rem;
-    gap: 0.45rem;
+  .site-header ul {
+    gap: 1.5rem;
   }
 }
 

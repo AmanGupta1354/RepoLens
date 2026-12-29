@@ -1,0 +1,85 @@
+/* The three colour themes. The switch in the header sets data-theme on <html>, and src/theme.js remembers it.
+   Every colour has one meaning: accent is for actions, coral for findings, amber for warnings, mint for things that
+   passed. A test checks that all of them are readable on every surface. */
+:root {
+  /* Dark: moonlight on black silk. */
+  --bg: #0b0a0a;
+  --panel: #161413;
+  --panel-deep: #070606;
+  --line: #2d2926;
+  --edge: #7a7067; /* borders of form fields need more contrast than --line has */
+  --text: #f4f0ea;
+  --muted: #aba299;
+  --accent: #ebc8a8;
+  --accent-strong: #fbe4cf;
+  --on-accent: #14100d;
+  --amber: #f0b429;
+  --coral: #ff8a7e;
+  --mint: #8fd3ae;
+  color-scheme: dark;
+}
+:root[data-theme='eclipse'] {
+  /* Between the two: the warm light around a covered sun. */
+  --bg: #251e17;
+  --panel: #31281f;
+  --panel-deep: #1b1510;
+  --line: #4a3e31;
+  --edge: #978470;
+  --text: #f9f1e4;
+  --muted: #c4b5a2;
+  --accent: #f6cb74;
+  --accent-strong: #ffe3a6;
+  --on-accent: #1d1509;
+  --amber: #ffa552;
+  --coral: #ff968a;
+  --mint: #9ad8ae;
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  /* Light: pearl silk in the morning. */
+  --bg: #f4f2ec;
+  --panel: #fcfbf8;
+  --panel-deep: #e9e6df;
+  --line: #d5d0c6;
+  --edge: #857c72;
+  --text: #201b17;
+  --muted: #615950;
+  --accent: #7a4f27;
+  --accent-strong: #553414;
+  --on-accent: #ffffff;
+  --amber: #7d5200;
+  --coral: #ac3427;
+  --mint: #23653f;
+  color-scheme: light;
+}
+:root {
+  --field: var(--panel-deep); /* where the reader types */
+  --veil-strength: 84%; /* how much of the background is hidden behind text */
+  --beam: var(--accent); /* the light that scans the files */
+  --selected: color-mix(in srgb, var(--accent) 18%, var(--panel-deep));
+  --affected: color-mix(in srgb, var(--coral) 18%, var(--panel-deep));
+}
+[data-theme='light'] {
+  --field: var(--panel);
+  --veil-strength: 55%;
+  --beam: #c98f4c;
+}
+
+/* One theme fades into the next. The browser fades a picture of the whole page, so it is smooth on long pages too.
+   Only the switch is left out of the picture: its glass slides. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.45s;
+}
+.theme-switch {
+  view-transition-name: theme-switch;
+}
+::view-transition-old(theme-switch) {
+  display: none;
+}
+::view-transition-new(theme-switch) {
+  animation: none;
+}

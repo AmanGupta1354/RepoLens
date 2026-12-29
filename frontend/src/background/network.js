@@ -82,7 +82,7 @@ export function nextFile(from, at, points, neighbours, random) {
   ]
 }
 
-const COLOURS = ['violet', 'violet', 'amber', 'violet', 'violet', 'coral', 'violet', 'violet', 'amber', 'violet']
+const COLOURS = ['main', 'main', 'second', 'main', 'main', 'rare', 'main', 'main', 'second', 'main']
 
 // A comet travels between the files `from` and `to`. `walked` is the way since `from` and `pace` is pixels per second in the
 // middle of a line. `trail` holds where the head was, newest first, and `tail` is the length of the tail in pixels.

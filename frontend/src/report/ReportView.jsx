@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { isFinished } from '../api.js'
 import Logo from '../components/Logo.jsx'
+import ThemeSwitch from '../components/ThemeSwitch.jsx'
 import { countByFile, openFindings, wholeFile } from '../places.js'
 import '../styles/report.css'
 import { useMedia } from '../useMedia.js'
@@ -108,6 +109,7 @@ export default function ReportView({ analysis, loadFile, chat, actions, notices 
           </p>
         </div>
         <div className="report-actions">{actions}</div>
+        <ThemeSwitch />
       </header>
       <section className="report-notices" aria-label="About this report">
         {notices}

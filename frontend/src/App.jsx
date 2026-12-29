@@ -1,6 +1,7 @@
-// The pages and what they share: the comets and the link that skips the header.
+// The pages and what they share: the background and the link that skips the header.
 import { Route, Routes, useLocation } from 'react-router'
 import CometBackground from './background/CometBackground.jsx'
+import SilkBackground from './background/SilkBackground.jsx'
 import Analyzing from './pages/Analyzing.jsx'
 import Landing from './pages/Landing.jsx'
 import NotFound from './pages/NotFound.jsx'
@@ -15,7 +16,10 @@ export default function App() {
       <a href="#main" className="skip">
         Skip to the content
       </a>
-      <CometBackground quiet={isReport} />
+      <div className={isReport ? 'background background-quiet' : 'background'} aria-hidden="true">
+        <SilkBackground />
+        <CometBackground quiet={isReport} />
+      </div>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/analyzing/:id" element={<Analyzing />} />

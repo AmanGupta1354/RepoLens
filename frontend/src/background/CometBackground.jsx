@@ -1,7 +1,9 @@
 // The moving network behind every page. It is mounted once, so it goes on when the page changes.
 import { useEffect, useRef } from 'react'
 import repolens from '../data/repolens.json'
+import { currentTheme, useTheme } from '../theme.js'
 import { useReducedMotion } from '../useMedia.js'
+import { PALETTES } from './palettes.js'
 import { createScene } from './scene.js'
 
 const LONGEST_STEP = 0.05 // seconds; after a pause the comets go on instead of jumping
@@ -10,11 +12,12 @@ export default function CometBackground({ quiet }) {
   const canvas = useRef(null)
   const scene = useRef(null)
   const still = useReducedMotion()
+  const theme = useTheme()
 
   useEffect(() => {
     const context = canvas.current.getContext('2d')
     if (!context) return // a browser without canvas shows the plain colour
-    const current = createScene(canvas.current, context, repolens.graph)
+    const current = createScene(canvas.current, context, repolens.graph, PALETTES[currentTheme()])
     scene.current = current
     const fit = () => current.resize(window.innerWidth, window.innerHeight, Math.min(2, window.devicePixelRatio || 1))
 
@@ -54,8 +57,9 @@ export default function CometBackground({ quiet }) {
 
   useEffect(() => {
     scene.current?.setQuiet(quiet, still)
+    scene.current?.setPalette(PALETTES[theme])
     if (still) scene.current?.draw()
-  }, [quiet, still])
+  }, [quiet, still, theme])
 
-  return <canvas ref={canvas} className="comets" aria-hidden="true" />
+  return <canvas ref={canvas} />
 }

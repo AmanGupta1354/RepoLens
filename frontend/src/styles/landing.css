@@ -1,15 +1,3 @@
-.landing {
-  position: relative;
-}
-/* Keeps the comets faint behind the text on the left. */
-.landing::before {
-  position: absolute;
-  inset: -5rem 0 0;
-  z-index: -1;
-  background: linear-gradient(90deg, rgb(11 16 34 / 0.78) 0 34%, transparent 62%);
-  content: '';
-  pointer-events: none;
-}
 .hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
@@ -50,7 +38,7 @@
   padding: 0 1rem;
   border: 1px solid var(--edge);
   border-radius: var(--radius);
-  background: var(--panel-deep);
+  background: var(--field);
   font: 400 0.9375rem var(--code);
 }
 .url-row input::placeholder {
@@ -108,7 +96,7 @@
   position: absolute;
   inset: 0;
   border: 1px solid var(--edge);
-  background: rgb(19 26 49 / 0.95);
+  background: color-mix(in srgb, var(--panel) 95%, transparent);
   transform: translateZ(calc(var(--level) * var(--gap)));
 }
 /* The name stands on the front edge, because no other layer ever covers that. */
@@ -127,7 +115,7 @@
   height: calc(20 * var(--u));
 }
 .layer-files {
-  background: rgb(8 12 27 / 0.96);
+  background: color-mix(in srgb, var(--panel-deep) 96%, transparent);
 }
 .layer-files li {
   display: flex;
@@ -230,11 +218,11 @@
 .beam {
   position: absolute;
   inset: calc(-1 * var(--u));
-  border: 1px solid var(--violet);
-  background: rgb(169 155 255 / 0.1);
+  border: 1px solid var(--beam);
+  background: color-mix(in srgb, var(--beam) 10%, transparent);
   box-shadow:
-    0 0 calc(2 * var(--u)) rgb(169 155 255 / 0.5),
-    inset 0 0 calc(3 * var(--u)) rgb(169 155 255 / 0.28);
+    0 0 calc(2 * var(--u)) color-mix(in srgb, var(--beam) 50%, transparent),
+    inset 0 0 calc(3 * var(--u)) color-mix(in srgb, var(--beam) 28%, transparent);
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -247,7 +235,7 @@
   .layer::before {
     position: absolute;
     inset: 0;
-    background: rgb(169 155 255 / 0.2);
+    background: color-mix(in srgb, var(--beam) 20%, transparent);
     content: '';
     opacity: 0;
     animation: lit 5.6s ease-out calc(1.5s + (0.12 + var(--level) * 0.38) * 5.6s) infinite;
@@ -301,7 +289,7 @@
 }
 .offers svg {
   margin-top: 0.15rem;
-  color: var(--violet);
+  color: var(--accent);
 }
 .offers p {
   color: var(--muted);
@@ -337,7 +325,7 @@
 }
 .how-steps li::before {
   grid-row: span 2;
-  color: var(--violet);
+  color: var(--accent);
   content: counter(step);
   font: 500 1.9rem/1 var(--heading);
 }
@@ -360,9 +348,6 @@
 }
 
 @media (max-width: 1000px) {
-  .landing::before {
-    background: rgb(11 16 34 / 0.55);
-  }
   .hero {
     grid-template-columns: minmax(0, 1fr);
     padding-top: 1.5rem;

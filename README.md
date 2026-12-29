@@ -158,6 +158,9 @@ reports.
   Architecture, Explanation and Review are in the middle. Selecting a file shows only its findings. Selecting a citation opens the
   code at the cited lines. On small screens the files and the chat open as drawers.
 
+- **Themes.** The switch in the header has three places: light, eclipse and dark. The choice is remembered in your browser, and dark
+  is the first one. Text has at least the contrast that WCAG AA asks for in all three.
+
 If a step fails or the budget runs out, you keep the rest, and the page says what is missing.
 
 The same commit is not analysed twice. Results are stored in `data/` on your computer.

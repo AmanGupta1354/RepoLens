@@ -2,8 +2,6 @@
 // much faster than blurring them again in every frame.
 import { alongTail, drifted, layOut, move, neighboursOf, newComet, seededRandom } from './network.js'
 
-const COLOURS = { violet: '169, 155, 255', amber: '242, 189, 120', coral: '255, 138, 126' }
-const LINE = 'rgba(154, 163, 192, 0.13)'
 const EDGE = 60 // the graph is a little larger than the screen, so it has no visible end
 const TAIL_SPACING = 2.5
 const NAME_EVERY = 5
@@ -33,15 +31,15 @@ const softGlow = (rgb) => [
   [0.6, `rgba(${rgb}, 0.07)`],
   [1, `rgba(${rgb}, 0)`],
 ]
-const WHITE_HOT = [
-  [0, 'rgba(255, 255, 255, 1)'],
-  [0.3, 'rgba(255, 252, 245, 0.85)'],
-  [1, 'rgba(255, 255, 255, 0)'],
+const hotCore = (rgb) => [
+  [0, `rgba(${rgb}, 1)`],
+  [0.3, `rgba(${rgb}, 0.85)`],
+  [1, `rgba(${rgb}, 0)`],
 ]
 
 const cometsFor = (width) => (width < 700 ? 6 : width < 1100 ? 10 : width < 1500 ? 12 : 14)
 
-export function createScene(canvas, context, graph) {
+export function createScene(canvas, context, graph, firstPalette) {
   const neighbours = neighboursOf(graph.files.length, graph.links)
   const random = seededRandom(7)
   const nodeGlow = new Array(graph.files.length).fill(0)
@@ -49,6 +47,7 @@ export function createScene(canvas, context, graph) {
   let homes = []
   let points = []
   let [width, height, sharpness] = [0, 0, 1]
+  let palette = firstPalette
   let glows
   let hot
   let names = []
@@ -80,13 +79,7 @@ export function createScene(canvas, context, graph) {
     canvas.height = Math.round(height * newSharpness)
     if (newSharpness !== sharpness || !hot) {
       sharpness = newSharpness
-      glows = {
-        violet: glow(sharpness, softGlow(COLOURS.violet)),
-        amber: glow(sharpness, softGlow(COLOURS.amber)),
-        coral: glow(sharpness, softGlow(COLOURS.coral)),
-      }
-      hot = glow(sharpness, WHITE_HOT)
-      writeNames()
+      preparePictures()
     }
     if (!newLayout) return
     homes = layOut(graph.files.length, graph.links, width + 2 * EDGE, height + 2 * EDGE, seededRandom(11)).map((home) => ({
@@ -98,6 +91,12 @@ export function createScene(canvas, context, graph) {
     for (let i = 0; i < 150; i++) advance(1 / 50) // three seconds nobody sees, so every comet starts with its full tail
   }
 
+  function preparePictures() {
+    glows = Object.fromEntries(Object.entries(palette.comets).map(([name, rgb]) => [name, glow(sharpness, softGlow(rgb))]))
+    hot = glow(sharpness, hotCore(palette.core))
+    writeNames()
+  }
+
   function writeNames() {
     names = graph.files.flatMap((path, index) => {
       if (index % NAME_EVERY !== 0) return []
@@ -105,7 +104,7 @@ export function createScene(canvas, context, graph) {
       const nameWidth = text.length * 6.7 + 4
       const picture = paint(nameWidth, 16, sharpness, (pen) => {
         pen.font = "11px 'JetBrains Mono Variable', monospace"
-        pen.fillStyle = 'rgba(154, 163, 192, 0.42)'
+        pen.fillStyle = `rgba(${palette.network}, 0.42)`
         pen.fillText(text, 0, 12)
       })
       return [{ index, picture, width: nameWidth }]
@@ -123,7 +122,7 @@ export function createScene(canvas, context, graph) {
     context.globalAlpha = brightness
     context.clearRect(0, 0, width, height)
 
-    context.strokeStyle = LINE
+    context.strokeStyle = `rgba(${palette.network}, 0.13)`
     context.lineWidth = 1
     context.beginPath()
     for (const [a, b] of graph.links) {
@@ -131,7 +130,7 @@ export function createScene(canvas, context, graph) {
       context.lineTo(points[b].x, points[b].y)
     }
     context.stroke()
-    context.fillStyle = 'rgba(154, 163, 192, 0.4)'
+    context.fillStyle = `rgba(${palette.network}, 0.4)`
     context.beginPath()
     for (const { x, y } of points) {
       context.moveTo(x + 2, y)
@@ -140,8 +139,8 @@ export function createScene(canvas, context, graph) {
     context.fill()
     for (const name of names) context.drawImage(name.picture, points[name.index].x + 8, points[name.index].y - 8, name.width, 16)
 
-    context.globalCompositeOperation = 'lighter'
-    nodeGlow.forEach((value, index) => value > 0.02 && stamp(glows.violet, points[index], 20, value * 0.75 * brightness))
+    context.globalCompositeOperation = palette.blend
+    nodeGlow.forEach((value, index) => value > 0.02 && stamp(glows.main, points[index], 20, value * 0.75 * brightness))
     for (const comet of comets) {
       const light = comet.strength * brightness
       if (light < 0.01 || comet.trail.length === 0) continue
@@ -160,6 +159,10 @@ export function createScene(canvas, context, graph) {
     advance,
     draw,
     resize,
+    setPalette(value) {
+      palette = value
+      preparePictures()
+    },
     setQuiet(value, atOnce) {
       quiet = value
       if (!atOnce) return

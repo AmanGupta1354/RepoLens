@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import Logo from './Logo.jsx'
+import ThemeSwitch from './ThemeSwitch.jsx'
 
 export const GITHUB = 'https://github.com/AmanGupta1354/RepoLens'
 
@@ -20,6 +21,7 @@ export default function SiteHeader() {
           </li>
         </ul>
       </nav>
+      <ThemeSwitch />
     </header>
   )
 }
