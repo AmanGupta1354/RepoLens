@@ -1,53 +1,55 @@
 import { ArrowRight, LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
 
+// The same rule as in the backend, which checks the address again.
+const REPOSITORY = /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}\/?$/
+const HINT = 'Enter a public repository address like https://github.com/owner/repo'
+
 export default function UrlForm({ onSubmit, busy, error }) {
   const [url, setUrl] = useState('')
+  const [invalid, setInvalid] = useState(false)
+  const problem = invalid ? HINT : error
 
   function submit(event) {
     event.preventDefault()
-    if (url.trim() && !busy) onSubmit(url.trim())
+    if (busy) return
+    const address = url.trim()
+    setInvalid(!REPOSITORY.test(address))
+    if (REPOSITORY.test(address)) onSubmit(address)
   }
 
   return (
-    <form onSubmit={submit} noValidate>
-      <label htmlFor="repo-url" className="text-sm font-semibold">
-        GitHub repository address
-      </label>
-      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+    <form className="url-form" onSubmit={submit} noValidate>
+      <label htmlFor="repo-url">GitHub repository address</label>
+      <div className="url-row">
         <input
           id="repo-url"
           type="url"
           value={url}
-          onChange={(event) => setUrl(event.target.value)}
+          onChange={(event) => {
+            setUrl(event.target.value)
+            setInvalid(false)
+          }}
           placeholder="https://github.com/owner/repo"
           autoComplete="off"
-          spellCheck="false"
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? 'url-error' : 'url-note'}
-          className="min-h-11 min-w-0 flex-1 rounded border border-secondary bg-white px-3 font-mono text-sm placeholder:text-secondary-dark"
+          spellCheck={false}
+          aria-invalid={Boolean(problem)}
+          aria-describedby={problem ? 'url-error url-notes' : 'url-notes'}
         />
-        <button
-          type="submit"
-          disabled={busy || !url.trim()}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded bg-primary px-5 font-semibold text-white transition-colors hover:bg-primary-dark disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {busy ? 'Starting' : 'Analyse'}
-          {busy ? (
-            <LoaderCircle aria-hidden="true" size={18} className="motion-safe:animate-spin" />
-          ) : (
-            <ArrowRight aria-hidden="true" size={18} />
-          )}
+        <button type="submit" className="button primary" disabled={busy}>
+          {busy ? 'Starting' : 'Analyze repository'}
+          {busy ? <LoaderCircle aria-hidden="true" size={18} className="turning" /> : <ArrowRight aria-hidden="true" size={18} />}
         </button>
       </div>
-      {error && (
-        <p id="url-error" role="alert" className="mt-2 text-danger">
-          {error}
+      {problem && (
+        <p id="url-error" role="alert" className="problem">
+          {problem}
         </p>
       )}
-      <p id="url-note" className="mt-2 text-sm text-secondary-dark">
-        Public repositories only: free LLM providers may use submitted code.
-      </p>
+      <div id="url-notes" className="url-notes">
+        <p>A full analysis takes 2 to 10 minutes.</p>
+        <p>Public repositories only: free LLM providers may use submitted code.</p>
+      </div>
     </form>
   )
 }

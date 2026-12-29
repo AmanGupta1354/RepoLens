@@ -8,7 +8,7 @@ dependencies.
 
 > **Public repositories only:** free LLM providers may use submitted code.
 
-![The explanation of a repository on the left, and the code that a paragraph is based on, highlighted, on the right](docs/screenshot.jpg)
+![The report of a repository: its files on the left, the architecture diagram in the middle with one affected part in red, and the chat on the right](docs/screenshot.jpg)
 
 ## Status
 
@@ -26,6 +26,7 @@ RepoLens is being built in phases.
 | 7 | Detailed explanation, page index and a question bar on every page | Done |
 | 8 | Start page, Markdown report, keyboard and accessibility checks | Done |
 | 9 | Evaluation on repositories with known bugs | Done |
+| 10 | New interface: start page, live progress, report with chat beside it, cancel | Done |
 
 ## Setup
 
@@ -102,7 +103,13 @@ because some free models are slow.
 python scripts/dev.py
 ```
 
-Open http://localhost:5173. The start page says if a key is missing. Press Ctrl+C to stop.
+Open http://localhost:5174. The start page says if a key is missing. Press Ctrl+C to stop.
+
+If another program already uses a port, choose others:
+
+```
+python scripts/dev.py --port 5180 --api-port 8020
+```
 
 ## What it does today
 
@@ -140,11 +147,18 @@ reports.
    findings and the file notes. Its links lead to the exact lines on GitHub, at the commit that was read. Chat answers are not
    included.
 
-The question box stays at the bottom of every tab, and the answers open above it. Long pages have an index: select a section
-to jump to it.
+### The pages
 
-Tabs open as soon as their part is ready, so you can read files and ask questions while the overview and the diagram are being
-made. If a step fails or the budget runs out, you keep the rest, and the page says what is missing.
+- **Start page.** Takes the address of a repository. "Sample report" opens a real analysis of RepoLens itself, saved as files, so
+  it works without keys. Its chat is switched off.
+- **Progress page.** Shows the six steps live. The cards show real files of the repository, but not which file is being read at
+  that moment, because the backend reports progress per step. You can cancel, or read the summary as soon as it is ready. Otherwise
+  the report opens by itself.
+- **Report.** The files are on the left with the number of findings in each, the chat is on the right, and the tabs Summary,
+  Architecture, Explanation and Review are in the middle. Selecting a file shows only its findings. Selecting a citation opens the
+  code at the cited lines. On small screens the files and the chat open as drawers.
+
+If a step fails or the budget runs out, you keep the rest, and the page says what is missing.
 
 The same commit is not analysed twice. Results are stored in `data/` on your computer.
 
@@ -161,7 +175,8 @@ The same commit is not analysed twice. Results are stored in `data/` on your com
 - Every review finding quotes lines of code. RepoLens compares each quoted line with the file, and drops the finding if one
   character differs or the line number is wrong.
 - This proves that the place exists, not that the statement about it is right. Read the lines before relying on it.
-- Review findings come from reading the code, not from running it. The second model sorts them:
+- Review findings come from reading the code, not from running it, so each one is labelled "Not tested". The second model sorts
+  them:
 
   | Shown as | Meaning |
   |---|---|
@@ -287,11 +302,11 @@ npm --prefix frontend test
 | `config.yaml` | Models, roles, rate limits and budgets |
 | `backend/repolens/` | FastAPI backend |
 | `backend/tests/` | Backend tests |
-| `frontend/` | React interface |
-| `scripts/` | Provider check, router demo and development server |
+| `frontend/` | React interface, in JavaScript |
+| `scripts/` | Provider check, router demo, development server and the export of the sample report |
 | `eval/` | Test repositories, answer keys, results and the script that measures them |
 
 ## Built with
 
-Python, FastAPI, Pydantic, LangGraph, SQLite, ChromaDB, Tree-sitter and NetworkX on the backend; React, Vite, Tailwind CSS,
-Mermaid and DOMPurify on the frontend; Ruff, Bandit, Semgrep and Gitleaks as code scanners.
+Python, FastAPI, Pydantic, LangGraph, SQLite, ChromaDB, Tree-sitter and NetworkX on the backend; React, React Router, Vite,
+plain CSS, Mermaid and DOMPurify on the frontend; Ruff, Bandit, Semgrep and Gitleaks as code scanners.

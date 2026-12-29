@@ -1,0 +1,260 @@
+.analyzing {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(19rem, 1fr);
+  align-items: start;
+  gap: 2rem clamp(2rem, 6vw, 6rem);
+  padding: clamp(1rem, 4vh, 3rem) var(--side) 3rem;
+  overflow-x: clip; /* a card that flies out must not make the page wider */
+}
+.analyzing-main {
+  min-width: 0;
+}
+.analyzing h1 {
+  font-size: clamp(2.3rem, 4.4vw, 4rem);
+}
+.repo-line {
+  margin-top: 0.6rem;
+  font-size: 1.125rem;
+}
+.notice {
+  max-width: 60ch;
+  margin-top: 1rem;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--amber);
+}
+.notice.problem {
+  border-color: var(--coral);
+}
+.stopped {
+  max-width: 60ch;
+  margin-top: 1.5rem;
+  font-size: 1.125rem;
+}
+.stopped div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-top: 1.5rem;
+  font-size: 1rem;
+}
+
+/* --- The deck --- */
+.deck {
+  position: relative;
+  max-width: 42rem;
+  height: 22.5rem;
+  margin-top: 9.2rem; /* room for the names of the files behind */
+}
+.card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  transform-origin: top;
+  transition: transform 0.85s cubic-bezier(0.3, 0.7, 0.25, 1);
+}
+.card-0 {
+  z-index: 5;
+  border-color: var(--edge);
+}
+.card-1 {
+  z-index: 4;
+  transform: translateY(-2.05rem) scale(0.965);
+}
+.card-2 {
+  z-index: 3;
+  transform: translateY(-4rem) scale(0.93);
+}
+.card-3 {
+  z-index: 2;
+  transform: translateY(-5.85rem) scale(0.895);
+}
+.card-4 {
+  z-index: 1;
+  transform: translateY(-7.6rem) scale(0.86);
+}
+.card-name {
+  padding: 0.8rem 1.1rem;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  font: 500 0.875rem/1.4 var(--code);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-code {
+  flex: 1;
+  overflow: hidden;
+  padding: 0.9rem 1.1rem;
+  background: var(--panel-deep);
+  font: 400 0.8125rem/1.6 var(--code);
+}
+.card-code div {
+  overflow: hidden;
+  min-height: 1.6em;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.card-code span {
+  display: inline-block;
+  width: 2.6rem;
+  padding-right: 1rem;
+  color: var(--muted);
+  text-align: right;
+}
+.card-code p {
+  font-family: var(--ui);
+  font-size: 1rem;
+}
+.card-facts {
+  height: 6.4rem;
+  padding: 0.8rem 1.1rem;
+  border-top: 1px solid var(--line);
+  font-size: var(--small);
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+.card-facts-shown,
+.card-leaves .card-facts {
+  opacity: 1;
+}
+.card-note {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 0.15rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--muted);
+}
+/* The part below the line has not been swept yet, so it is darker. */
+.card-scan {
+  position: absolute;
+  inset: 0;
+  border-top: 2px solid var(--violet);
+  background: rgb(8 12 27 / 0.55);
+  box-shadow: 0 -10px 34px 4px rgb(169 155 255 / 0.4);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card-scan {
+    animation: sweep 2.3s cubic-bezier(0.45, 0.05, 0.55, 0.95) forwards;
+  }
+  .card-paused {
+    animation-play-state: paused;
+  }
+  .card-leaves {
+    animation: fly 0.85s cubic-bezier(0.45, 0.05, 0.4, 1) forwards;
+  }
+}
+@keyframes sweep {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(101%);
+  }
+}
+@keyframes fly {
+  0% {
+    z-index: 6;
+    transform: none;
+  }
+  46% {
+    z-index: 6;
+    transform: translate(64%, -4%) rotate(7deg) scale(0.94);
+  }
+  47% {
+    z-index: 0;
+  }
+  100% {
+    z-index: 0;
+    transform: translateY(-7.6rem) scale(0.86);
+  }
+}
+.deck-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 42rem;
+  margin-top: 0.4rem;
+}
+
+/* --- The steps beside the deck --- */
+.progress {
+  position: relative;
+  z-index: 7; /* a card that flies out goes behind it */
+  padding: 0.6rem 1.5rem 1.3rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.step {
+  display: grid;
+  grid-template-columns: 1.7rem minmax(0, 1fr) auto;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.step svg {
+  margin-top: 0.2rem;
+  color: var(--muted);
+}
+.step-name {
+  font-weight: 600;
+}
+.step-waiting .step-name {
+  color: var(--muted);
+  font-weight: 400;
+}
+.step-detail {
+  color: var(--muted);
+  font-size: var(--small);
+  overflow-wrap: anywhere;
+}
+.step-time {
+  padding-left: 0.8rem;
+  color: var(--muted);
+  font: 400 0.8125rem/1.55rem var(--code);
+}
+.step-running svg {
+  color: var(--violet);
+}
+.step-done svg {
+  color: var(--mint);
+}
+.step-partial svg {
+  color: var(--amber);
+}
+.step-failed svg {
+  color: var(--coral);
+}
+.progress-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.4rem;
+  padding: 1.2rem 0 0.6rem;
+}
+.cancel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.2rem;
+  width: 100%;
+}
+.cancel p {
+  width: 100%;
+}
+
+@media (max-width: 900px) {
+  .analyzing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .deck {
+    height: 22rem;
+  }
+  .card-code {
+    font-size: 0.75rem;
+  }
+}

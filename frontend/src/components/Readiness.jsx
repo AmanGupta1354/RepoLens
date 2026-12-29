@@ -1,3 +1,4 @@
+// Tells a new user what is not set up yet, before they wait for an analysis. Says nothing if everything is fine.
 import { useEffect, useState } from 'react'
 import { getHealth } from '../api.js'
 
@@ -9,11 +10,16 @@ function describe({ providers }) {
   if (missing.length === 0) return null
   const reasons = `${missing.map((provider) => provider.reason).join('. ')}.`
   return missing.length === wanted.length
-    ? { title: 'No AI model can be used yet.', text: `${reasons} Without a key you still get the file tree, the ranking and the reports of the scanners.` }
-    : { title: 'Some AI models cannot be used.', text: `${reasons} The others take over, so a result can take longer or have gaps.` }
+    ? {
+        title: 'No AI model can be used yet.',
+        text: `${reasons} Without a key you still get the file tree, the ranking and the reports of the scanners.`,
+      }
+    : {
+        title: 'Some AI models cannot be used.',
+        text: `${reasons} The others take over, so a result can take longer or have gaps.`,
+      }
 }
 
-// Tells a new user what is not set up yet, before they wait for an analysis. Says nothing if everything is fine.
 export default function Readiness() {
   const [problem, setProblem] = useState(null)
 
@@ -35,8 +41,8 @@ export default function Readiness() {
 
   if (!problem) return null
   return (
-    <p role="status" className="mt-5 max-w-prose border-l-2 border-danger pl-3 text-sm">
-      <span className="font-semibold">{problem.title}</span> {problem.text}
+    <p role="status" className="setup-problem">
+      <strong>{problem.title}</strong> {problem.text}
     </p>
   )
 }

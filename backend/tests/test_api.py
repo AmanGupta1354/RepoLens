@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 import time
 
 import httpx
@@ -387,6 +388,77 @@ def test_a_restart_marks_lost_jobs_as_interrupted(database, settings):
         waiting = client.get("/api/analyses/waiting").json()
     assert body["status"] == "interrupted" and body["stages"][0]["status"] == "failed"
     assert waiting["status"] == "interrupted"
+
+
+# --- cancel ---
+
+
+@pytest.fixture
+def held(monkeypatch):
+    """Stops an analysis inside one function of the pipeline, until the test lets it go on."""
+
+    def hold(name):
+        original, reached, go_on = getattr(graph, name), threading.Event(), threading.Event()
+
+        def waiting(*args, **kwargs):
+            reached.set()
+            assert go_on.wait(10)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(graph, name, waiting)
+        return reached, go_on
+
+    return hold
+
+
+def idle(client):
+    """Wait until the worker thread has really stopped."""
+    for _ in range(500):
+        if not client.app.state.jobs.tasks:
+            return
+        time.sleep(0.02)
+    raise AssertionError("the analysis did not stop")
+
+
+@pytest.mark.parametrize(("function", "stage"), [("download", "download"), ("write_summary", "summary")])
+def test_a_running_analysis_can_be_cancelled(client, held, models, function, stage):
+    reached, go_on = held(function)
+    analysis_id = client.post("/api/analyses", json={"url": URL}).json()["id"]
+    assert reached.wait(10)
+    assert client.post(f"/api/analyses/{analysis_id}/cancel").json() == {"status": "cancelled"}
+    before = client.get(f"/api/analyses/{analysis_id}").json()  # at once, although its thread has not stopped yet
+    calls = len(models.requests)
+    go_on.set()
+    idle(client)
+    after = client.get(f"/api/analyses/{analysis_id}").json()
+    for body in (before, after):
+        assert (body["status"], body["error"]) == ("cancelled", "You cancelled this analysis.")
+        assert stages(body)[stage] == "failed" and stages(body)["review"] == "waiting"
+    assert after["explanation"] is None  # no later stage started
+    assert {name for name, _ in models.requests[calls:]} <= {"nemotron_embed"}  # that request was already on its way
+
+    again = client.post("/api/analyses", json={"url": URL}).json()
+    assert again["reused"] is False and wait(client, again["id"])["status"] == "complete"
+
+
+def test_a_waiting_analysis_can_be_cancelled(client, held):
+    reached, go_on = held("download")
+    first = client.post("/api/analyses", json={"url": URL}).json()["id"]
+    assert reached.wait(10)
+    second = client.post("/api/analyses", json={"url": URL + "2"}).json()["id"]
+    assert client.post(f"/api/analyses/{second}/cancel").json() == {"status": "cancelled"}
+    go_on.set()
+    assert wait(client, first)["status"] == "complete"
+    idle(client)
+    body = client.get(f"/api/analyses/{second}").json()
+    assert body["status"] == "cancelled" and set(stages(body).values()) == {"waiting"}
+
+
+def test_a_finished_analysis_cannot_be_cancelled(client):
+    analysis_id, _ = analyse(client)
+    assert client.post(f"/api/analyses/{analysis_id}/cancel").json() == {"status": "complete"}
+    assert client.get(f"/api/analyses/{analysis_id}").json()["status"] == "complete"
+    assert client.post("/api/analyses/nope/cancel").status_code == 404
 
 
 def test_other_host_names_are_refused(client):

@@ -1,5 +1,4 @@
 // All requests to the backend. Errors carry a message that can be shown as it is.
-
 async function request(path, options) {
   let response
   try {
@@ -15,40 +14,45 @@ async function request(path, options) {
   return body
 }
 
+const send = (path, body) =>
+  request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+const analysisUrl = (id) => `/api/analyses/${encodeURIComponent(id)}`
+
 export const getHealth = () => request('/api/health')
 
-export const startAnalysis = (url) =>
-  request('/api/analyses', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url }),
-  })
+export const startAnalysis = (url) => send('/api/analyses', { url })
 
-export const getAnalysis = (id) => request(`/api/analyses/${encodeURIComponent(id)}`)
+export const cancelAnalysis = (id) => send(`${analysisUrl(id)}/cancel`, {})
 
-export const reportUrl = (id) => `/api/analyses/${encodeURIComponent(id)}/report.md`
+export const getAnalysis = (id) => request(analysisUrl(id))
 
-export const getFile = (id, path) =>
-  request(`/api/analyses/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`)
+export const reportUrl = (id) => `${analysisUrl(id)}/report.md`
 
-export const getChat = (id) => request(`/api/analyses/${encodeURIComponent(id)}/chat`)
+export const getFile = (id, path) => request(`${analysisUrl(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`)
 
-export const askQuestion = (id, question) =>
-  request(`/api/analyses/${encodeURIComponent(id)}/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question }),
-  })
+export const getChat = (id) => request(`${analysisUrl(id)}/chat`)
 
-export const FINISHED = ['complete', 'partial', 'failed', 'interrupted']
+export const askQuestion = (id, question) => send(`${analysisUrl(id)}/chat`, { question })
+
+// The sample is a real result, saved as files by scripts/export_sample.py. It needs no backend.
+export const getSample = () => request('/sample/report.json')
+export const getSampleFiles = () => request('/sample/files.json')
+
+const FINISHED = ['complete', 'partial', 'failed', 'interrupted', 'cancelled']
+
+export const isFinished = (status) => FINISHED.includes(status)
+
+// A finished analysis has a report. One that failed or was stopped has only what was ready by then.
+export const hasReport = (status) => status === 'complete' || status === 'partial'
 
 // Calls onProgress on every update, and onLost when the server is gone. The browser then tries again by itself.
 // Returns a function that stops listening.
 export function followAnalysis(id, onProgress, onLost) {
-  const source = new EventSource(`/api/analyses/${encodeURIComponent(id)}/events`)
+  const source = new EventSource(`${analysisUrl(id)}/events`)
   source.addEventListener('progress', (event) => {
     const progress = JSON.parse(event.data)
-    if (FINISHED.includes(progress.status)) source.close() // otherwise the browser reconnects
+    if (isFinished(progress.status)) source.close() // otherwise the browser reconnects
     onProgress(progress)
   })
   source.addEventListener('error', onLost)

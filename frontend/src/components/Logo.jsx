@@ -1,14 +1,15 @@
-// Three lines of code, one of them marked: that is what RepoLens does. The same drawing is in public/favicon.svg.
+// Three lines of code, and a comet that goes along the middle one. The same drawing is in public/favicon.svg.
+import { Link } from 'react-router'
+
 export default function Logo() {
   return (
-    <span className="inline-flex items-center gap-2.5">
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6">
-        <rect width="24" height="24" rx="4" className="fill-primary" />
-        <path d="M5 6.5h9M5 17.5h11" strokeWidth="2" className="stroke-white" />
-        <path d="M3 9.5h18v5H3z" className="fill-accent" />
-        <path d="M5 12h12" strokeWidth="2" className="stroke-ink" />
+    <Link to="/" className="logo">
+      <svg aria-hidden="true" viewBox="0 0 28 24" width="28" height="24">
+        <path d="M3 4.5h15M3 19.5h11" stroke="#626d96" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M2 12 21 8.6a3.45 3.45 0 0 1 0 6.8Z" fill="#a99bff" />
+        <circle cx="21.6" cy="12" r="3.6" fill="#fff" />
       </svg>
       RepoLens
-    </span>
+    </Link>
   )
 }

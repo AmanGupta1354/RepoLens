@@ -68,6 +68,11 @@ class Budget:
         """Refuse all further calls."""
         self.deadline = float("-inf")
 
+    @property
+    def ended(self) -> bool:
+        """Somebody stopped the analysis. This is not the same as reaching a limit."""
+        return self.deadline == float("-inf")
+
     def give_back(self, model: str) -> None:
         """The request was never sent."""
         with self.lock:

@@ -1,10 +1,11 @@
-// Turns a flat list of files into nested folders: { name, path, folders: [], files: [] }.
+// Turns a flat list of files into nested folders.
 export function buildTree(files) {
   const root = { name: '', path: '', folders: [], files: [] }
   const byPath = new Map([['', root]])
 
   function folder(path) {
-    if (byPath.has(path)) return byPath.get(path)
+    const known = byPath.get(path)
+    if (known) return known
     const cut = path.lastIndexOf('/')
     const node = { name: path.slice(cut + 1), path, folders: [], files: [] }
     byPath.set(path, node)
@@ -22,3 +23,10 @@ export function buildTree(files) {
   }
   return root
 }
+
+// Every folder above a file: 'a/b/c.py' gives 'a' and 'a/b'.
+export const foldersOf = (path) =>
+  path
+    .split('/')
+    .slice(0, -1)
+    .map((_, index, parts) => parts.slice(0, index + 1).join('/'))

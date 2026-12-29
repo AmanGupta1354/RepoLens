@@ -93,6 +93,15 @@ def get_analysis(analysis_id: str, request: Request) -> dict:
     return load_results(request.app.state.db, analysis_id)
 
 
+@router.post("/{analysis_id}/cancel")
+async def cancel_analysis(analysis_id: str, request: Request) -> dict:
+    """Stop an analysis. One that has just finished stays finished, so the answer says how it ended."""
+    db: Database = request.app.state.db
+    if load_progress(db, analysis_id)["status"] not in FINISHED:
+        request.app.state.jobs.cancel(analysis_id)
+    return {"status": load_progress(db, analysis_id)["status"]}
+
+
 @router.get("/{analysis_id}/report.md")
 def download_report(analysis_id: str, request: Request) -> Response:
     analysis = load_results(request.app.state.db, analysis_id)

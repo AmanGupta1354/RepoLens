@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS daily_usage (
 );
 """
 
-FINISHED = ("complete", "partial", "failed", "interrupted")
+FINISHED = ("complete", "partial", "failed", "interrupted", "cancelled")
 
 
 def now() -> str:
@@ -130,7 +130,7 @@ class Database:
                 "UPDATE analyses SET status = ?, error = ?, finished_at = ? WHERE id = ?",
                 (status, error, now() if status in FINISHED else None, analysis_id),
             )
-            if status in ("failed", "interrupted"):
+            if status in ("failed", "interrupted", "cancelled"):
                 db.execute(
                     "UPDATE stages SET status = 'failed', finished_at = ? WHERE analysis_id = ? AND status = 'running'",
                     (now(), analysis_id),

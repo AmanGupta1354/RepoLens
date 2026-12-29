@@ -55,6 +55,10 @@ OPTIONAL = {"vectors", "notes", "summary", "architecture", "scan", "explanation"
 MAP_TOKENS = 8000
 
 
+class Cancelled(Exception):
+    """Somebody stopped the analysis."""
+
+
 class State(TypedDict, total=False):
     analysis_id: str
     url: str
@@ -93,6 +97,8 @@ def build_pipeline(
         """Record when a node starts and ends, so the UI can show progress."""
 
         def node(state: State) -> State:
+            if state["budget"].ended:
+                raise Cancelled
             db.start_stage(state["analysis_id"], name)
             try:
                 outcome = work(state)
@@ -103,6 +109,8 @@ def build_pipeline(
                     raise
                 log.exception("Stage %s failed", name)
                 outcome = Outcome("Something went wrong inside RepoLens. See the server log.", status="failed")
+            if state["budget"].ended:  # it may have failed only because it was stopped
+                raise Cancelled
             db.finish_stage(state["analysis_id"], name, outcome.detail, outcome.status)
             return outcome.update
 

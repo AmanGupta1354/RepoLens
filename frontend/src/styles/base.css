@@ -1,0 +1,291 @@
+/* Design tokens and everything that all pages share.
+   Violet is for actions, coral for findings, amber for warnings, mint for things that passed. */
+:root {
+  --bg: #0b1022;
+  --panel: #131a31;
+  --panel-deep: #080c1b;
+  --line: #28314f;
+  --edge: #626d96; /* borders of form fields need more contrast than --line has */
+  --text: #eef0f8;
+  --muted: #9aa3c0;
+  --violet: #a99bff;
+  --violet-light: #c6bdff;
+  --amber: #f2bd78;
+  --coral: #ff8a7e;
+  --mint: #7fd9ba;
+
+  --heading: 'Bodoni Moda Variable', 'Bodoni 72', Didot, serif;
+  --ui: 'Instrument Sans Variable', system-ui, sans-serif;
+  --code: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  --small: 0.875rem;
+  --radius: 6px;
+  --side: clamp(1rem, 4vw, 4rem); /* space left and right of a page */
+  color-scheme: dark;
+  scrollbar-color: var(--edge) transparent;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 1rem/1.55 var(--ui);
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd,
+pre,
+figure {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h1,
+h2 {
+  font-family: var(--heading);
+  font-optical-sizing: auto;
+  font-weight: 500;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+h3,
+h4 {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+a {
+  color: var(--violet);
+  text-underline-offset: 0.25em;
+}
+a:hover {
+  color: var(--violet-light);
+}
+code,
+pre {
+  font-family: var(--code);
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+summary {
+  cursor: pointer;
+}
+svg {
+  flex-shrink: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+[tabindex='-1']:focus {
+  outline: none;
+}
+::selection {
+  background: rgb(169 155 255 / 0.35);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip {
+  position: absolute;
+  z-index: 50;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.6rem 1rem;
+  background: var(--violet);
+  color: var(--bg);
+  transform: translateY(-200%);
+}
+.skip:focus {
+  transform: none;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: var(--small);
+}
+.problem {
+  color: var(--coral);
+}
+.breakable {
+  overflow-wrap: anywhere;
+}
+
+/* The comets are behind the content and never take a click. */
+.comets {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* --- Buttons and links that look like buttons --- */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1.15rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.button:hover:not(:disabled) {
+  border-color: var(--violet);
+  color: var(--text);
+}
+.button.primary {
+  border-color: var(--violet);
+  background: var(--violet);
+  color: var(--bg);
+}
+.button.primary:hover:not(:disabled) {
+  border-color: var(--violet-light);
+  background: var(--violet-light);
+}
+.button:disabled {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--muted);
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  color: var(--violet);
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+}
+.link:hover:not(:disabled) {
+  color: var(--violet-light);
+  text-decoration: underline;
+}
+.link:disabled {
+  color: var(--muted);
+}
+
+/* --- The header of the landing and the analyzing page --- */
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.logo:hover {
+  color: var(--text);
+}
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem var(--side);
+}
+.site-header ul {
+  display: flex;
+  gap: clamp(0.8rem, 3vw, 2.2rem);
+}
+.site-header nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.site-header nav a:hover {
+  color: var(--violet-light);
+}
+@media (max-width: 480px) {
+  .site-header {
+    gap: 0.6rem;
+  }
+  .site-header ul {
+    gap: 0.75rem;
+  }
+  .site-header nav {
+    font-size: 0.8125rem;
+  }
+  .logo {
+    font-size: 1rem;
+    gap: 0.45rem;
+  }
+}
+
+.message-page {
+  padding: 12vh var(--side);
+}
+.message-page h1 {
+  margin-bottom: 0.75rem;
+  font-size: 2.5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .turning {
+    animation: turn 1.1s linear infinite;
+  }
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}
