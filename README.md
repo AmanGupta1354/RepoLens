@@ -31,10 +31,60 @@ RepoLens is being built in phases.
 | 11 | Explanation by purpose: what the project does, why and how. Contents beside every page | Done |
 | 12 | The report as a designed PDF | Done |
 | 13 | Accounts: sign in, sign out and a daily limit for each account | Done |
+| 14 | One Docker image with everything in it | Done |
 
-## Setup
+## Run it with Docker
 
-You need Python 3.11 or newer, Node.js 22 or newer, and Git.
+This is the quickest way. The image [amangupta1354/repolens](https://hub.docker.com/r/amangupta1354/repolens) has everything in it,
+also the code scanners. You need no Python, no Node.js and not this repository, only
+[Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine on Linux). It works on Windows, Linux and
+Macs, with Intel, AMD and ARM processors.
+
+**1. Get your own free keys**
+
+[NVIDIA](https://build.nvidia.com), [Gemini](https://aistudio.google.com/apikey) and [Groq](https://console.groq.com/keys).
+The image has no keys in it, so everybody uses their own.
+
+**2. Put them in a file named `.env`**
+
+Make a new folder, and in it a file named exactly `.env`:
+
+```
+NVIDIA_API_KEY=your key
+GEMINI_API_KEY=your key
+GROQ_API_KEY=your key
+```
+
+In Notepad, choose "All files" as the type when you save it. Otherwise it becomes `.env.txt`.
+
+**3. Start RepoLens**
+
+Start Docker Desktop, open a terminal in that folder and run this. The first time it downloads the image, about 400 MB.
+
+```
+docker run -d --name repolens -p 127.0.0.1:8010:8010 -v ./.env:/app/.env:ro -v repolens-data:/app/data amangupta1354/repolens
+```
+
+**4. Open http://localhost:8010** and create an account. It is stored on your computer only.
+
+| To | Run |
+|---|---|
+| stop it | `docker stop repolens` |
+| start it again | `docker start repolens` |
+| see what it is doing | `docker logs repolens` |
+| get a new version | `docker pull amangupta1354/repolens`, then `docker rm -f repolens`, then the command of step 3 |
+
+- **Your accounts and reports** are in the volume `repolens-data`. They stay when you stop, remove or update the container. Only
+  `docker volume rm repolens-data` deletes them.
+- **The start page says that keys are missing?** Docker makes an empty folder named `.env` when it does not find the file. Run
+  `docker rm -f repolens`, delete that folder, create the file and do step 3 again. After a change in `.env`, run
+  `docker restart repolens`.
+- **Port 8010 is in use?** Change the first number only, for example `127.0.0.1:8020:8010`, and open http://localhost:8020.
+- Keep `127.0.0.1` in the command. RepoLens is made for your own computer and not for a public website.
+
+## Setup without Docker
+
+This is for working on the code. You need Python 3.11 or newer, Node.js 22 or newer, and Git.
 
 **1. Install**
 
@@ -337,6 +387,7 @@ npm --prefix frontend test
 | `backend/repolens/` | FastAPI backend |
 | `backend/tests/` | Backend tests |
 | `frontend/` | React interface, in JavaScript |
+| `Dockerfile`, `.dockerignore` | The Docker image, and the list of what may get into it |
 | `scripts/` | Provider check, router demo, development server and the export of the sample report |
 | `eval/` | Test repositories, answer keys, results and the script that measures them |
 

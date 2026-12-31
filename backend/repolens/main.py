@@ -11,6 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from repolens.accounts.accounts import Attempts
 from repolens.api import accounts, analyses, chat, health
+from repolens.api.page import Page
 from repolens.db import Database
 from repolens.llm.router import LlmRouter
 from repolens.pipeline.jobs import JobRunner
@@ -48,6 +49,13 @@ def create_app(
     app.include_router(accounts.router)
     app.include_router(analyses.router)
     app.include_router(chat.router)
+    return app
+
+
+def create_app_with_page() -> FastAPI:
+    """The backend and the built page on one port, for the Docker image."""
+    app = create_app()
+    app.mount("/", Page())  # last, so that it only gets what no route above wants
     return app
 
 
