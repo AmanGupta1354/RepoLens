@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
-from fakes import FakeModels, explain_first_line, verdict_on
+from fakes import FakeModels, explain_first_line, sign_up, verdict_on
 from repolens.db import Database
 from repolens.ingest import git_fetch
 from repolens.ingest.git_fetch import IngestError, SourceFile
@@ -44,7 +44,9 @@ def models(settings):
 def client(database, settings, models, monkeypatch):
     monkeypatch.setattr(git_fetch, "latest_commit", lambda url: "a" * 40)
     monkeypatch.setattr(graph, "download", lambda url, sha: FILES)
+    monkeypatch.setattr(settings.config.accounts, "analyses_per_day", 20)  # the limits have their own tests
     with TestClient(create_app(database, settings, models.client())) as client:
+        sign_up(client)
         yield client
 
 
@@ -407,6 +409,7 @@ def test_a_restart_marks_lost_jobs_as_interrupted(database, settings):
     db.start_stage("lost", "download")
     db.create_analysis("waiting", "a", "c", "d" * 40, "hash", ["download"])  # it had not started yet
     with TestClient(create_app(database, settings)) as client:
+        sign_up(client)
         body = client.get("/api/analyses/lost").json()
         waiting = client.get("/api/analyses/waiting").json()
     assert body["status"] == "interrupted" and body["stages"][0]["status"] == "failed"

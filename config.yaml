@@ -105,3 +105,7 @@ budget:
   max_calls: 40
   max_seconds: 600                 # after this, return what is ready and mark it partial
   max_calls_per_model: { hydrogen: 6 }
+
+accounts:                          # keep this part last: a change here must not make old analyses out of date
+  analyses_per_day: 3              # new ones. The free models manage about three a day for everybody together
+  questions_per_day: 30

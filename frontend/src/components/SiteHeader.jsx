@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import AccountLink from './AccountLink.jsx'
 import Logo from './Logo.jsx'
 import ThemeSwitch from './ThemeSwitch.jsx'
 
@@ -18,6 +19,9 @@ export default function SiteHeader() {
           </li>
           <li>
             <a href={GITHUB}>GitHub</a>
+          </li>
+          <li>
+            <AccountLink />
           </li>
         </ul>
       </nav>

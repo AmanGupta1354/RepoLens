@@ -158,7 +158,7 @@ svg {
     background: var(--veil);
   }
 }
-/* The report has text everywhere, so there the silk itself is faint. */
+/* The report and the account page have text everywhere, so there the silk itself is faint. */
 .background-quiet .silk {
   opacity: calc(100% - var(--veil-strength));
 }
@@ -253,6 +253,7 @@ svg {
 .site-header nav a {
   display: inline-flex;
   align-items: center;
+  gap: 0.4rem;
   min-height: 2.75rem;
   color: var(--text);
   text-decoration: none;
@@ -278,7 +279,10 @@ svg {
     font-size: var(--small);
   }
   .site-header ul {
-    gap: 1.5rem;
+    gap: 1.2rem;
+  }
+  .site-header nav svg {
+    display: none;
   }
 }
 

@@ -6,10 +6,13 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from repolens.accounts import limits
+from repolens.accounts.accounts import Account
+from repolens.api.accounts import limits_of, signed_in
 from repolens.db import FINISHED, Database
 from repolens.ingest import git_fetch
 from repolens.ingest.git_fetch import IngestError
@@ -20,7 +23,7 @@ from repolens.report.pdf import write_pdf
 from repolens.review.workspace import installed_tools
 from repolens.settings import ROOT
 
-router = APIRouter(prefix="/api/analyses")
+router = APIRouter(prefix="/api/analyses", dependencies=[Depends(signed_in)])
 
 PIPELINE_VERSION = "11"  # raise this when the analysis changes, so old results are not reused
 POLL_SECONDS = 0.3
@@ -38,6 +41,7 @@ class StartedAnalysis(BaseModel):
 
 def config_hash() -> str:
     config = (ROOT / "config.yaml").read_bytes().replace(b"\r\n", b"\n")
+    config = config.partition(b"\naccounts:")[0]  # the limits of the accounts change nothing in a result
     tools = ",".join(installed_tools())  # so installing a scanner leads to a new analysis
     return hashlib.sha256(f"{PIPELINE_VERSION} {tools} {prompt_files_hash()}".encode() + config).hexdigest()[:16]
 
@@ -51,7 +55,9 @@ def load_progress(db: Database, analysis_id: str) -> dict:
 
 
 @router.post("", status_code=201)
-async def start_analysis(body: NewAnalysis, request: Request, response: Response) -> StartedAnalysis:
+async def start_analysis(
+    body: NewAnalysis, request: Request, response: Response, account: Account = Depends(signed_in)
+) -> StartedAnalysis:
     db: Database = request.app.state.db
     try:
         repo = parse_github_url(body.url)
@@ -64,10 +70,16 @@ async def start_analysis(body: NewAnalysis, request: Request, response: Response
     settings_hash = config_hash()
     existing = db.find_reusable(repo.owner, repo.name, sha, settings_hash)
     if existing:
+        limits.add_report(db, account.id, existing, started=False)
         response.status_code = 200
         return StartedAnalysis(id=existing, reused=True)
+    # Nothing waits between this check and the new row, so two clicks at once cannot both pass it.
+    most = limits_of(request).analyses_per_day
+    if limits.analyses_today(db, account.id) >= most:
+        raise HTTPException(429, f"You have used your {most} new analyses for today. {limits.STARTS_AGAIN} Existing reports still open.")
     analysis_id = uuid.uuid4().hex
     db.create_analysis(analysis_id, repo.owner, repo.name, sha, settings_hash, STAGES)
+    limits.add_report(db, account.id, analysis_id, started=True)
     request.app.state.jobs.start(analysis_id, repo.clone_url, sha)
     return StartedAnalysis(id=analysis_id, reused=False)
 
@@ -94,10 +106,12 @@ def get_analysis(analysis_id: str, request: Request) -> dict:
 
 
 @router.post("/{analysis_id}/cancel")
-async def cancel_analysis(analysis_id: str, request: Request) -> dict:
+async def cancel_analysis(analysis_id: str, request: Request, account: Account = Depends(signed_in)) -> dict:
     """Stop an analysis. One that has just finished stays finished, so the answer says how it ended."""
     db: Database = request.app.state.db
     if load_progress(db, analysis_id)["status"] not in FINISHED:
+        if not limits.has_started(db, account.id, analysis_id):
+            raise HTTPException(403, "Only the person who started this analysis can cancel it.")
         request.app.state.jobs.cancel(analysis_id)
     return {"status": load_progress(db, analysis_id)["status"]}
 

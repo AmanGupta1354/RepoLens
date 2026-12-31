@@ -7,7 +7,15 @@ import Readiness from '../components/Readiness.jsx'
 import SiteHeader, { GITHUB } from '../components/SiteHeader.jsx'
 import UrlForm from '../components/UrlForm.jsx'
 import '../styles/landing.css'
+import { useAccount } from '../useAccount.jsx'
 import { useTitle } from '../useTitle.js'
+
+function describeLimit(account) {
+  if (account === undefined) return null
+  if (account === null) return 'You need an account to start one.'
+  const { used, limit } = account.analyses
+  return `You have ${Math.max(0, limit - used)} of ${limit} new analyses left today.`
+}
 
 const OFFERS = [
   [BookOpenText, 'What, why and how', 'What the project does, which problem it solves and how it works, in chapters.'],
@@ -38,7 +46,8 @@ const STEPS = [
 
 export default function Landing() {
   const navigate = useNavigate()
-  const { hash, search } = useLocation()
+  const { hash, search, state } = useLocation()
+  const { account } = useAccount()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   useTitle(null)
@@ -51,13 +60,18 @@ export default function Landing() {
   const old = new URLSearchParams(search).get('analysis')
   if (old) return <Navigate to={`/report/${encodeURIComponent(old)}`} replace />
 
+  // The address comes back with the reader, so nobody has to type it twice.
+  const signInFirst = (url) => navigate('/sign-in', { state: { from: '/', url } })
+
   async function analyze(url) {
+    if (account === null) return signInFirst(url)
     setBusy(true)
     setError(null)
     try {
       const { id } = await startAnalysis(url)
       navigate(`/analyzing/${id}`)
     } catch (problem) {
+      if (problem.status === 401) return signInFirst(url)
       setError(problem.message)
       setBusy(false)
     }
@@ -74,7 +88,7 @@ export default function Landing() {
               RepoLens reads a public GitHub repository and explains what it does and how, with an architecture map, a code review and a
               link to the lines behind every statement.
             </p>
-            <UrlForm onSubmit={analyze} busy={busy} error={error} />
+            <UrlForm onSubmit={analyze} busy={busy} error={error} note={describeLimit(account)} first={state?.url} />
             <Readiness />
           </div>
           <Layers />

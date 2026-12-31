@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { getFile, hasReport, isFinished, startAnalysis } from '../api.js'
+import AccountLink from '../components/AccountLink.jsx'
 import DownloadReport from '../components/DownloadReport.jsx'
 import SiteHeader from '../components/SiteHeader.jsx'
 import ReportView from '../report/ReportView.jsx'
@@ -109,6 +110,7 @@ export default function Report() {
           <Link to="/" className="link">
             New analysis
           </Link>
+          <AccountLink className="link" />
         </>
       }
     />

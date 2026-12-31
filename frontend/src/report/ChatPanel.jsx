@@ -5,8 +5,10 @@ import Answer from './Answer.jsx'
 
 const EXAMPLES = ['What problem does this project solve?', 'How does it work, step by step?', 'How are errors handled?']
 
+const FEW = 5 // from here on the panel says how many questions are left
+
 function Conversation({ chat, ...links }) {
-  const { messages, waiting, error, draft, setDraft, ask, ready } = chat
+  const { messages, waiting, error, draft, setDraft, ask, ready, left } = chat
   const list = useRef(null)
   const newest = useRef(null)
 
@@ -65,6 +67,11 @@ function Conversation({ chat, ...links }) {
         {error && (
           <p role="alert" className="problem small">
             {error}
+          </p>
+        )}
+        {left !== null && left <= FEW && !error && (
+          <p className="muted small">
+            {left} {left === 1 ? 'question' : 'questions'} left today
           </p>
         )}
         <label htmlFor="question" className="sr-only">

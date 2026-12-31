@@ -1,4 +1,14 @@
 // All requests to the backend. Errors carry a message that can be shown as it is.
+let signedOut = () => {}
+
+// Calls the listener when the server says that nobody is signed in any more. Returns a function that stops this.
+export function onSignedOut(listener) {
+  signedOut = listener
+  return () => {
+    signedOut = () => {}
+  }
+}
+
 async function reach(path, options) {
   let response
   try {
@@ -6,10 +16,12 @@ async function reach(path, options) {
   } catch {
     throw new Error('Could not reach the RepoLens server. Check that it is running.')
   }
+  if (response.status === 401) signedOut()
   if (!response.ok) {
     const body = await response.json().catch(() => null)
     const detail = typeof body?.detail === 'string' ? body.detail : null
-    throw new Error(detail ?? `The RepoLens server had a problem (error ${response.status}). Check that it is running.`)
+    const problem = new Error(detail ?? `The RepoLens server had a problem (error ${response.status}). Check that it is running.`)
+    throw Object.assign(problem, { status: response.status })
   }
   return response
 }
@@ -22,6 +34,14 @@ const send = (path, body) =>
 const analysisUrl = (id) => `/api/analyses/${encodeURIComponent(id)}`
 
 export const getHealth = () => request('/api/health')
+
+export const getAccount = () => request('/api/account')
+export const signUp = ({ email, password }) => send('/api/account', { email, password })
+export const signIn = ({ email, password }) => send('/api/account/sign-in', { email, password })
+export const newPassword = ({ email, code, password }) =>
+  send('/api/account/new-password', { email, recovery_code: code, password })
+export const signOut = () => send('/api/account/sign-out', {})
+export const getMyReports = () => request('/api/account/reports')
 
 export const startAnalysis = (url) => send('/api/analyses', { url })
 

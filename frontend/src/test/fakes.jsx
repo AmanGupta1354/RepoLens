@@ -17,6 +17,10 @@ export const finding = (id, extra = {}) => ({
   sources: [{ by: 'Model review', title: `Problem ${id}` }], model: 'kimi', check: null, ...extra,
 })
 
+export const account = {
+  email: 'reader@example.com', analyses: { used: 1, limit: 3 }, questions: { used: 2, limit: 30 }, resets_at: '2026-01-03T00:00:00+00:00', recovery_code: null,
+}
+
 export const STAGES = ['download', 'secrets', 'parse', 'map', 'index', 'vectors', 'notes', 'explanation', 'architecture', 'scan', 'summary', 'review', 'verify']
 
 export const summary = {
@@ -61,9 +65,10 @@ export const source = {
 
 // --- server ---
 
+// Someone is signed in, unless `answers` says otherwise.
 // `answers` maps the end of an address, with "POST " in front of it for changes, to [status, body].
 export function startServer(answers = {}) {
-  const server = { answers: { '/chat': [200, []], '/api/health': [200, { status: 'ok', providers: [], scanners: [] }], ...answers }, stream: null }
+  const server = { answers: { '/chat': [200, []], '/api/account': [200, account], '/api/health': [200, { status: 'ok', providers: [], scanners: [] }], ...answers }, stream: null }
   vi.stubGlobal('fetch', vi.fn(async (path, options) => {
     const isPost = options?.method === 'POST'
     const key = Object.keys(server.answers).find((one) => one.startsWith('POST ') === isPost && path.endsWith(one.replace('POST ', '')))

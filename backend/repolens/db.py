@@ -60,7 +60,22 @@ CREATE TABLE IF NOT EXISTS file_notes (
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY, analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, citations TEXT NOT NULL,
-    answered INTEGER NOT NULL, model TEXT NOT NULL
+    answered INTEGER NOT NULL, model TEXT NOT NULL, account_id TEXT
+);
+CREATE TABLE IF NOT EXISTS accounts (
+    id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL, recovery TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS account_reports (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    added_at TEXT NOT NULL, started INTEGER NOT NULL, PRIMARY KEY (account_id, analysis_id)
+);
+CREATE TABLE IF NOT EXISTS daily_questions (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    day TEXT NOT NULL, used INTEGER NOT NULL, PRIMARY KEY (account_id, day)
 );
 CREATE TABLE IF NOT EXISTS llm_calls (
     id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, analysis_id TEXT, role TEXT NOT NULL, model TEXT NOT NULL,
@@ -88,6 +103,9 @@ class Database:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode = WAL")  # readers do not block the running job
             db.executescript(SCHEMA)
+            # A database from the time before there were accounts lacks this column.
+            if "account_id" not in [column["name"] for column in db.execute("PRAGMA table_info(chat_messages)")]:
+                db.execute("ALTER TABLE chat_messages ADD COLUMN account_id TEXT")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

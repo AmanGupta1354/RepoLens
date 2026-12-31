@@ -5,8 +5,8 @@ import { useState } from 'react'
 const REPOSITORY = /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}\/?$/
 const HINT = 'Enter a public repository address like https://github.com/owner/repo'
 
-export default function UrlForm({ onSubmit, busy, error }) {
-  const [url, setUrl] = useState('')
+export default function UrlForm({ onSubmit, busy, error, note, first = '' }) {
+  const [url, setUrl] = useState(first)
   const [invalid, setInvalid] = useState(false)
   const problem = invalid ? HINT : error
 
@@ -47,7 +47,7 @@ export default function UrlForm({ onSubmit, busy, error }) {
         </p>
       )}
       <div id="url-notes" className="url-notes">
-        <p>A full analysis takes 5 to 10 minutes.</p>
+        <p>A full analysis takes 5 to 10 minutes.{note && ` ${note}`}</p>
         <p>Public repositories only: free LLM providers may use submitted code.</p>
       </div>
     </form>

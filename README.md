@@ -30,6 +30,7 @@ RepoLens is being built in phases.
 | 10 | New interface: start page, live progress, report with chat beside it, cancel | Done |
 | 11 | Explanation by purpose: what the project does, why and how. Contents beside every page | Done |
 | 12 | The report as a designed PDF | Done |
+| 13 | Accounts: sign in, sign out and a daily limit for each account | Done |
 
 ## Setup
 
@@ -108,6 +109,9 @@ python scripts/dev.py
 
 Open http://localhost:5174. The start page says if a key is missing. Press Ctrl+C to stop.
 
+Create an account to start your first analysis. It is stored in `data/` on your computer and nowhere else. If you used RepoLens
+before it had accounts, the first account gets the reports and questions that are already there.
+
 If another program already uses a port, choose others:
 
 ```
@@ -168,12 +172,27 @@ scanner reports.
   opens the code at the cited lines. The Files tab lists all files with the number of findings in each. On small screens the
   contents and the chat open as drawers.
 
+- **Account.** Shows what you have used today and lists your reports. "Sign out" is there too. The start page and the sample
+  report need no account.
 - **Themes.** The switch in the header has three places: light, eclipse and dark. The choice is remembered in your browser, and dark
   is the first one. Text has at least the contrast that WCAG AA asks for in all three.
 
 If a step fails or the budget runs out, you keep the rest, and the page says what is missing.
 
 The same commit is not analysed twice. Results are stored in `data/` on your computer.
+
+### Accounts and limits
+
+All accounts share the same free AI models, so each one may start 3 new analyses and ask 30 questions a day. You can change both
+numbers at the end of `config.yaml`. The day begins at midnight UTC. Opening a report that already exists is free, and an analysis
+that failed does not count.
+
+- Anyone with an account can open a report if they have its link. The questions in the chat are only shown to the account that
+  asked them.
+- RepoLens sends no emails. Instead you get a recovery code when you create the account. It is shown once, and with it you can set a
+  new password.
+- Passwords are stored as scrypt hashes, the recovery code and the sign-in token as SHA-256 hashes. The sign-in lasts 30 days, in a
+  cookie that scripts and other websites cannot use. After five wrong tries, an email address has to wait 15 minutes.
 
 ### Why you can check the answers
 
@@ -233,6 +252,8 @@ python scripts/try_router.py
 
 ### Known limits
 
+- Email addresses are not checked, so one person can create several accounts and get the daily limit several times. This is enough
+  among people who trust each other, but not for a public website.
 - Calls on objects of unknown type are matched by name only and marked as uncertain.
 - The diagram shows the main parts, not everything. Its names and the words on its arrows are written by a model and are not
   checked, only the arrows are.
@@ -312,7 +333,7 @@ npm --prefix frontend test
 
 | Path | Contents |
 |---|---|
-| `config.yaml` | Models, roles, rate limits and budgets |
+| `config.yaml` | Models, roles, rate limits, budgets and the limits of an account |
 | `backend/repolens/` | FastAPI backend |
 | `backend/tests/` | Backend tests |
 | `frontend/` | React interface, in JavaScript |

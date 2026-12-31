@@ -114,3 +114,10 @@ class FakeModels:
     def sent_text(self):
         """Everything that left this computer."""
         return "\n".join(json.dumps(body, ensure_ascii=False) for _, body in self.requests)
+
+
+def sign_up(client, email="someone@example.com"):
+    """Gives a test client an account. The client keeps the cookie, as a browser does."""
+    answer = client.post("/api/account", json={"email": email, "password": "a good password"})
+    assert answer.status_code == 201, answer.text
+    return answer.json()

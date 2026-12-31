@@ -304,6 +304,7 @@ test('the sample is a real report that needs no server, and its chat is off', as
   const sample = { ...complete, stages: complete.stages.map(({ name }) => stage(name, 'done')) }
   const server = startServer({ '/sample/report.json': [200, sample], '/sample/files.json': [200, { 'src/main.py': source }] })
   delete server.answers['/api/health']
+  delete server.answers['/api/account']
   open('/sample')
   expect(await screen.findByText('It adds numbers.')).toBeTruthy()
   expect(screen.getByText(/^Sample report: RepoLens read its own code on 2 January 2026/)).toBeTruthy()
@@ -315,7 +316,8 @@ test('the sample is a real report that needs no server, and its chat is off', as
   click('Close this file')
   fireEvent.click(screen.getAllByRole('button', { name: 'Open src/main.py' })[0])
   await screen.findByRole('table')
-  expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/sample/report.json', '/sample/files.json']) // each only once
+  const asked = fetch.mock.calls.map(([path]) => path).filter((path) => path !== '/api/account') // that one may fail
+  expect(asked).toEqual(['/sample/report.json', '/sample/files.json']) // each only once
 })
 
 // --- accessibility ---

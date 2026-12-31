@@ -9,7 +9,8 @@ import httpx
 from fastapi import FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from repolens.api import analyses, chat, health
+from repolens.accounts.accounts import Attempts
+from repolens.api import accounts, analyses, chat, health
 from repolens.db import Database
 from repolens.llm.router import LlmRouter
 from repolens.pipeline.jobs import JobRunner
@@ -33,7 +34,7 @@ def create_app(
         vectors = VectorStore(database_path.parent / "chroma")
         # Waiting on the event instead of sleeping means a shutdown ends every wait at once.
         router = LlmRouter(settings or get_settings(), db, http_client, sleep=stopping.wait)
-        app.state.db, app.state.router = db, router
+        app.state.db, app.state.router, app.state.attempts = db, router, Attempts()
         app.state.retriever = Retriever(db, router, vectors)
         app.state.jobs = JobRunner(db, router, vectors)
         yield
@@ -44,6 +45,7 @@ def create_app(
     # RepoLens is for this computer only. This stops other websites reaching it through DNS tricks.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
     app.include_router(health.router)
+    app.include_router(accounts.router)
     app.include_router(analyses.router)
     app.include_router(chat.router)
     return app

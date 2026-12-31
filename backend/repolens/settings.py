@@ -63,11 +63,19 @@ class Budget(StrictModel):
     max_calls_per_model: dict[str, int] = Field(default_factory=dict)
 
 
+class AccountLimits(StrictModel):
+    """What one account may use in a day. 0 switches it off."""
+
+    analyses_per_day: int = Field(ge=0)
+    questions_per_day: int = Field(ge=0)
+
+
 class Config(StrictModel):
     providers: dict[str, Provider]
     models: dict[str, Model]
     roles: dict[str, list[str]]
     budget: Budget
+    accounts: AccountLimits
 
     @model_validator(mode="after")
     def names_must_exist(self) -> "Config":
