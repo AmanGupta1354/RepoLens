@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { Navigate, useLocation } from 'react-router'
 import { getAccount, onSignedOut } from './api.js'
 
+const RETRY_MS = 2000
+
 const AccountContext = createContext({ account: undefined, setAccount: () => {}, refresh: () => {} })
 
 export const useAccount = () => useContext(AccountContext)
@@ -14,9 +16,25 @@ export function AccountProvider({ children }) {
   const refresh = useCallback(() => getAccount().then(setAccount, () => {}), [])
 
   useEffect(() => {
-    refresh()
-    return onSignedOut(() => setAccount(null)) // the session has ended, for example on another device
-  }, [refresh])
+    let current = true
+    let timer
+    // The page can be ready before the server is. Then there is no answer, or a 502 from the server in between.
+    const isStarting = ({ status }) => status === undefined || status >= 502
+    const ask = () =>
+      getAccount().then(
+        (found) => current && setAccount(found),
+        (problem) => {
+          if (current && isStarting(problem)) timer = setTimeout(ask, RETRY_MS)
+        },
+      )
+    ask()
+    const stop = onSignedOut(() => setAccount(null)) // the session has ended, for example on another device
+    return () => {
+      current = false
+      clearTimeout(timer)
+      stop()
+    }
+  }, [])
 
   const value = useMemo(() => ({ account, setAccount, refresh }), [account, refresh])
   return <AccountContext value={value}>{children}</AccountContext>

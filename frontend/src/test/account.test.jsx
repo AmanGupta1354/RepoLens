@@ -208,3 +208,13 @@ test('a used-up limit is explained on the start page', async () => {
   click('Analyze repository')
   await waitFor(() => expect(window.location.pathname).toBe('/analyzing/abc'))
 })
+
+test('the page may be open before the server is ready', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const server = start('/', { '/api/account': [502, null] })
+  await act(() => vi.advanceTimersByTimeAsync(100))
+  expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+  server.answers['/api/account'] = [200, null]
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+  expect(screen.getByRole('link', { name: 'Sign in' })).toBeTruthy()
+})
